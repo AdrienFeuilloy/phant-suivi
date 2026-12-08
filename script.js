@@ -18,7 +18,7 @@ const LS = {
     acces: 'phant_acces',
     kept: 'phant_kept'
 };
-const DEFAULT_RATE = 35;
+const DEFAULT_RATE = 45;
 const FORGOTTEN_TIMER_SECS = 4 * 3600;
 const QUOTE_FOLLOWUP_DAYS = 10;
 
