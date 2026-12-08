@@ -1,7 +1,7 @@
 'use strict';
 
 /* =====================================================================
-   PHANT STUDIO — Suivi & Gestion Projets  (v3.4.0)
+   PHANT STUDIO — Suivi & Gestion Projets  (v3.5.0)
    Données : localStorage (cet appareil) + data.json dans un dépôt
    GitHub PRIVÉ (synchronisation entre appareils).
    ===================================================================== */
@@ -239,6 +239,9 @@ function b64DecodeUtf8(b64) {
 }
 
 function getProject(id) { return appData.projects.find(p => p.id === id); }
+// Projet d'entraînement (brief fictif) : hors CA, heures du mois, alertes et compteurs
+function isReal(p) { return !!p && !p.fictif; }
+function fictifTag(p) { return p && p.fictif ? '<span class="st st-fictif">Entraînement</span>' : ''; }
 function getClient(id) { return appData.clients.find(c => c.id === id); }
 function clientName(c) { return c ? `${c.firstname || ''} ${c.lastname || ''}`.trim() || 'Sans nom' : 'Client inconnu'; }
 function projectSessions(pid) { return appData.sessions.filter(s => s.projectId === pid); }
@@ -751,9 +754,9 @@ function exportDataCSV() {
         const p = getProject(s.projectId);
         const c = p ? getClient(p.clientId) : null;
         const hours = (Number(s.durationSeconds) || 0) / 3600;
-        const rate = p ? (Number(p.hourlyRate) || 0) : 0;
+        const rate = isReal(p) ? (Number(p.hourlyRate) || 0) : 0;
         rows.push([
-            formatDateFr(s.date), p ? p.name : 'Projet supprimé', p ? typeLabel(p.type) : '', c ? clientName(c) : '', s.category,
+            formatDateFr(s.date), p ? p.name + (p.fictif ? ' (entraînement)' : '') : 'Projet supprimé', p ? typeLabel(p.type) : '', c ? clientName(c) : '', s.category,
             hours.toFixed(2).replace('.', ','), String(rate).replace('.', ','),
             (hours * rate).toFixed(2).replace('.', ','), s.notes || ''
         ]);
@@ -1003,7 +1006,7 @@ function statusBadge(status) {
    TABLEAU DE BORD
    --------------------------------------------------------------------- */
 function monthSecs(key) {
-    return appData.sessions.filter(s => (s.date || '').startsWith(key) && getProject(s.projectId)).reduce((a, s) => a + (Number(s.durationSeconds) || 0), 0);
+    return appData.sessions.filter(s => (s.date || '').startsWith(key) && isReal(getProject(s.projectId))).reduce((a, s) => a + (Number(s.durationSeconds) || 0), 0);
 }
 
 // Durée courte pour la colonne « quand » : −2 j, Auj., 6 j
@@ -1018,7 +1021,7 @@ function computeAlerts() {
     }
 
     appData.projects.forEach(p => {
-        if (p.status === 'Terminé') return;
+        if (p.status === 'Terminé' || p.fictif) return;
         const info = deadlineInfo(p);
         if (info && info.level !== 'normal') {
             alerts.push({ level: info.level, kind: 'deadline', pid: p.id, when: daysTag(info.days), title: info.days < 0 ? 'Deadline dépassée' : info.days === 0 ? 'Deadline aujourd’hui' : 'Deadline proche', sub: `${p.name} · ${formatDateShort(p.deadline)}`, act: 'openProjectDetailModal', id: p.id, sort: info.days });
@@ -1060,7 +1063,7 @@ function renderDashboard() {
     let totalValue = 0;
     appData.sessions.forEach(s => {
         const p = getProject(s.projectId);
-        if (!p) return;
+        if (!isReal(p)) return;
         const secs = Number(s.durationSeconds) || 0;
         totalSecs += secs;
         totalValue += (secs / 3600) * (Number(p.hourlyRate) || 0);
@@ -1084,15 +1087,15 @@ function renderDashboard() {
         <div class="ruler ${pct > 100 ? 'over' : ''}" role="img" aria-label="${pct} % de l'objectif de ${goal} heures">${Array.from({ length: 20 }, (_, i) => `<i class="${i < on ? 'on' : ''}"></i>`).join('')}</div>
         <div class="ruler-scale" aria-hidden="true"><span>0 h</span><span>${Math.round(goal / 2)} h</span><span>${goal} h</span></div>`
         : `<button type="button" data-action="switchTab" data-arg="stats" class="link">Fixer un objectif mensuel</button>`;
-    document.getElementById('dash-active-projects').innerText = appData.projects.filter(p => p.status === 'En cours').length;
-    document.getElementById('dash-total-clients').innerText = appData.clients.length;
+    document.getElementById('dash-active-projects').innerText = appData.projects.filter(p => p.status === 'En cours' && !p.fictif).length;
+    document.getElementById('dash-total-clients').innerText = appData.clients.filter(c => !c.fictif).length;
 
     // À surveiller : alertes + échéances des 14 prochains jours, dans un seul bloc
     const alerts = computeAlerts();
     const today = todayLocal();
     const limit = addDaysIso(today, 14);
     const flagged = new Set(alerts.filter(a => a.kind === 'deadline').map(a => a.pid));
-    const upcoming = allEvents().filter(e => !e.done && e.date >= today && e.date <= limit && e.project.status !== 'Terminé'
+    const upcoming = allEvents().filter(e => !e.done && !e.project.fictif && e.date >= today && e.date <= limit && e.project.status !== 'Terminé'
         && !(e.kind === 'deadline' && flagged.has(e.project.id))).slice(0, 6);
     document.getElementById('dash-alert-count').innerText = alerts.length || '';
     document.getElementById('dash-alerts').innerHTML =
@@ -1110,7 +1113,7 @@ function renderDashboard() {
             <div class="flex flex-wrap gap-2"><button type="button" data-action="openClientModal" class="btn btn-sm">Nouveau client</button><button type="button" data-action="openProjectModal" class="btn btn-sm btn-primary">Nouveau projet</button></div></div>`;
     } else {
         dashList.innerHTML = [...appData.projects]
-            .sort((a, b) => projectLastActivity(b).localeCompare(projectLastActivity(a)))
+            .sort((a, b) => !!a.fictif - !!b.fictif || projectLastActivity(b).localeCompare(projectLastActivity(a)))
             .slice(0, 4).map(p => {
                 const { total, done } = stepsProgress(p);
                 const ns = nextStep(p);
@@ -1118,7 +1121,7 @@ function renderDashboard() {
                 return `
                 <button type="button" class="row row-nowhen" data-action="openProjectDetailModal" data-id="${escapeHtml(p.id)}">
                     <span class="what"><b>${escapeHtml(p.name)}</b><span>${escapeHtml(sub)}</span></span>
-                    <span class="row-end flex items-center gap-4">${statusBadge(p.status)}<span class="hrs">${formatHours(projectSecs(p.id))}</span></span>
+                    <span class="row-end flex items-center gap-4">${statusBadge(p.status)}${fictifTag(p)}<span class="hrs">${formatHours(projectSecs(p.id))}</span></span>
                 </button>`;
             }).join('');
     }
@@ -1215,7 +1218,7 @@ function lastMonthKeys(n) {
 }
 
 function sessionsForPeriod(period) {
-    const valid = appData.sessions.filter(s => getProject(s.projectId));
+    const valid = appData.sessions.filter(s => isReal(getProject(s.projectId)));
     const keys = lastMonthKeys(12);
     const thisMonth = keys[11];
     const lastMonth = keys[10];
@@ -1282,7 +1285,7 @@ function renderStats() {
         : '<p class="empty p-0">Aucune session sur cette période.</p>';
 
     // Forfaits : taux réel
-    const forfaits = appData.projects.filter(p => Number(p.price) > 0);
+    const forfaits = appData.projects.filter(p => isReal(p) && Number(p.price) > 0);
     document.getElementById('stats-forfaits').innerHTML = forfaits.length ? `
         <table class="table">
             <thead><tr><th>Projet</th><th>Temps</th><th>Forfait</th><th>Taux réel</th><th>Visé</th></tr></thead>
@@ -1721,13 +1724,13 @@ function renderProjectDetail(projectId) {
 
     const budgetCls = pct === null ? '' : pct > 100 ? 'over' : pct >= 80 ? 'warn' : '';
     document.getElementById('modal-project-content').innerHTML = `
-        <div class="flex flex-wrap items-center gap-x-4 gap-y-2">${statusBadge(p.status)} <span class="muted text-sm font-semibold">${escapeHtml(typeLabel(p.type))}</span> ${p.deadline ? deadlineBadge(p) : ''}</div>
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-2">${statusBadge(p.status)}${fictifTag(p)} <span class="muted text-sm font-semibold">${escapeHtml(typeLabel(p.type))}</span> ${p.deadline ? deadlineBadge(p) : ''}</div>
 
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div class="panel pb grid gap-2 content-start text-[15px] bg-[#F7F1E9]">
                 <p class="m-0"><span class="label inline">Client</span><br>${client ? escapeHtml(clientName(client)) + (client.company ? ' · ' + escapeHtml(client.company) : '') : 'Inconnu'}</p>
                 ${client && (client.email || client.phone) ? `<p class="m-0 text-sm">${client.email ? `<a class="underline" href="mailto:${escapeHtml(client.email)}">${escapeHtml(client.email)}</a>` : ''}${client.email && client.phone ? ' · ' : ''}${client.phone ? `<a class="underline" href="tel:${escapeHtml(client.phone.replace(/\s/g, ''))}">${escapeHtml(client.phone)}</a>` : ''}</p>` : ''}
-                <p class="m-0"><span class="label inline">Description</span><br>${escapeHtml(p.description || 'Aucune')}</p>
+                <p class="m-0 whitespace-pre-line"><span class="label inline">Description</span><br>${escapeHtml(p.description || 'Aucune')}</p>
                 ${invoice ? `<a href="${escapeHtml(invoice)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm justify-self-start"><i data-lucide="receipt" aria-hidden="true"></i> Ouvrir le devis / la facture</a>` : ''}
             </div>
             <div class="panel pb grid gap-3 content-start text-[15px] bg-[#F7F1E9]">
@@ -1850,10 +1853,11 @@ function deleteLink(pid, lid) {
 function setProjectFilter(f) { projectStatusFilter = f; renderProjects(); refreshIcons(); }
 
 function renderProjects() {
-    const filters = [['actifs', 'Actifs'], ...STATUSES.map(s => [s, s]), ['tous', 'Tous']];
+    const filters = [['actifs', 'Actifs'], ...STATUSES.map(s => [s, s]), ['fictif', 'Entraînement'], ['tous', 'Tous']];
     document.getElementById('project-status-filters').innerHTML = filters.map(([k, label]) => {
         const count = k === 'tous' ? appData.projects.length : k === 'actifs'
             ? appData.projects.filter(p => p.status !== 'Terminé').length
+            : k === 'fictif' ? appData.projects.filter(p => p.fictif).length
             : appData.projects.filter(p => p.status === k).length;
         return `<button type="button" data-action="setProjectFilter" data-id="${escapeHtml(k)}" class="chip" aria-pressed="${projectStatusFilter === k}">${escapeHtml(label)} <span class="n">${count}</span></button>`;
     }).join('');
@@ -1861,7 +1865,8 @@ function renderProjects() {
     const q = (document.getElementById('project-search').value || '').trim().toLowerCase();
     const list = sortedProjects().filter(p => {
         if (projectStatusFilter === 'actifs' && p.status === 'Terminé') return false;
-        if (!['actifs', 'tous'].includes(projectStatusFilter) && p.status !== projectStatusFilter) return false;
+        if (projectStatusFilter === 'fictif' && !p.fictif) return false;
+        if (!['actifs', 'tous', 'fictif'].includes(projectStatusFilter) && p.status !== projectStatusFilter) return false;
         if (!q) return true;
         const c = getClient(p.clientId);
         return [p.name, p.description, clientName(c), c && c.company, typeLabel(p.type)].join(' ').toLowerCase().includes(q);
@@ -1894,7 +1899,7 @@ function renderProjects() {
                         <span class="num text-[22px] leading-none whitespace-nowrap">${formatHours(secs)}</span>
                     </span>
                     <span class="card-meta">${escapeHtml(clientName(getClient(p.clientId)))} · ${escapeHtml(typeLabel(p.type))}</span>
-                    <span class="flex flex-wrap items-center gap-x-4 gap-y-1">${statusBadge(p.status)}${deadlineBadge(p)}</span>
+                    <span class="flex flex-wrap items-center gap-x-4 gap-y-1">${statusBadge(p.status)}${fictifTag(p)}${deadlineBadge(p)}</span>
                     <span class="pc-only grid gap-2">
                         ${p.description ? `<span class="text-sm line-clamp-2">${escapeHtml(p.description)}</span>` : ''}
                         ${total ? `<span class="text-sm"><span class="muted">Étapes</span> <strong>${done}/${total}</strong>${ns ? ` · prochaine : ${escapeHtml(ns.label)}${ns.date ? ' (' + escapeHtml(formatDateShort(ns.date)) + ')' : ''}` : ''}</span>` : ''}
@@ -1940,6 +1945,7 @@ function openProjectModal(id = null) {
         document.getElementById('project-deadline').value = p.deadline || '';
         document.getElementById('project-invoice-url').value = p.invoiceUrl || '';
         document.getElementById('project-description').value = p.description || '';
+        document.getElementById('project-fictif').checked = !!p.fictif;
         document.getElementById('project-steps-hint').classList.add('hidden');
     } else {
         document.getElementById('project-modal-title').innerText = 'Nouveau projet';
@@ -1984,6 +1990,7 @@ function saveProject(e) {
         deadline: document.getElementById('project-deadline').value,
         invoiceUrl: invoiceRaw ? safeUrl(invoiceRaw) : '',
         description: document.getElementById('project-description').value.trim(),
+        fictif: document.getElementById('project-fictif').checked,
         steps: existing ? existing.steps : (PROJECT_TYPES[type] || PROJECT_TYPES.autre).steps.map(label => ({ id: uid('st_'), label, date: '', done: false })),
         links: existing ? existing.links : [],
         notes: existing ? existing.notes : ''
@@ -2055,7 +2062,7 @@ function renderClients() {
                     </div>
                     ${projects.length ? `<div class="grid gap-1 pt-2 border-t border-dashed border-[#150C1B]/40">
                         <p class="m-0 label">${projects.length} projet${projects.length > 1 ? 's' : ''}</p>
-                        ${projects.map(p => `<button type="button" data-action="openProjectDetailModal" data-id="${escapeHtml(p.id)}" class="flex items-center justify-between gap-3 w-full text-left py-1 min-h-[36px] hover:underline"><span class="truncate font-semibold">${escapeHtml(p.name)}</span>${statusBadge(p.status)}</button>`).join('')}
+                        ${projects.map(p => `<button type="button" data-action="openProjectDetailModal" data-id="${escapeHtml(p.id)}" class="flex items-center justify-between gap-3 w-full text-left py-1 min-h-[36px] hover:underline"><span class="truncate font-semibold">${escapeHtml(p.name)}</span>${fictifTag(p)}${statusBadge(p.status)}</button>`).join('')}
                     </div>` : '<p class="m-0 hint">Aucun projet</p>'}
                 </div>
                 <div class="card-foot">

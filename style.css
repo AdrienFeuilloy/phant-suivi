@@ -210,6 +210,8 @@ textarea.field { min-height: 72px; }
 .st-pause::before { background: transparent; outline: 1.5px solid var(--gris); outline-offset: -1.5px; }
 .st-fini { color: var(--encre); }
 .st-fini::before { background: var(--encre); }
+.st-fictif { color: var(--gris); }
+.st-fictif::before { background: transparent; outline: 1.5px dashed var(--gris); outline-offset: -1.5px; }
 .tag { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 600; }
 .tag-late { color: var(--rouge); }
 .tag-soon { color: var(--jaune-texte); }
