@@ -244,6 +244,22 @@ function isReal(p) { return !!p && !p.fictif; }
 function fictifTag(p) { return p && p.fictif ? '<span class="st st-fictif">Entraînement</span>' : ''; }
 function getClient(id) { return appData.clients.find(c => c.id === id); }
 function clientName(c) { return c ? `${c.firstname || ''} ${c.lastname || ''}`.trim() || 'Sans nom' : 'Client inconnu'; }
+// Lien WhatsApp avec message prérempli. Numéros français « 06… » convertis au format international 33…
+function whatsappLink(phone, text) {
+    let d = String(phone || '').replace(/[^\d+]/g, '');
+    if (d.startsWith('+')) d = d.slice(1);
+    else if (d.startsWith('00')) d = d.slice(2);
+    else if (/^0\d{9}$/.test(d)) d = '33' + d.slice(1);
+    return /^\d{8,15}$/.test(d) ? `https://wa.me/${d}?text=${encodeURIComponent(text)}` : '';
+}
+function relanceText(c, projectName) {
+    const who = c && c.firstname ? ` ${c.firstname}` : '';
+    return projectName ? `Bonjour${who}, je reviens vers vous au sujet de « ${projectName} ». ` : `Bonjour${who}, `;
+}
+function whatsappHtml(c, projectName) {
+    const url = c && whatsappLink(c.phone, relanceText(c, projectName));
+    return url ? ` · <a class="underline" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">WhatsApp</a>` : '';
+}
 function projectSessions(pid) { return appData.sessions.filter(s => s.projectId === pid); }
 function sumSecs(list) { return list.reduce((acc, s) => acc + (Number(s.durationSeconds) || 0), 0); }
 function projectSecs(pid) { return sumSecs(projectSessions(pid)); }
@@ -1729,7 +1745,7 @@ function renderProjectDetail(projectId) {
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div class="panel pb grid gap-2 content-start text-[15px] bg-[#F7F1E9]">
                 <p class="m-0"><span class="label inline">Client</span><br>${client ? escapeHtml(clientName(client)) + (client.company ? ' · ' + escapeHtml(client.company) : '') : 'Inconnu'}</p>
-                ${client && (client.email || client.phone) ? `<p class="m-0 text-sm">${client.email ? `<a class="underline" href="mailto:${escapeHtml(client.email)}">${escapeHtml(client.email)}</a>` : ''}${client.email && client.phone ? ' · ' : ''}${client.phone ? `<a class="underline" href="tel:${escapeHtml(client.phone.replace(/\s/g, ''))}">${escapeHtml(client.phone)}</a>` : ''}</p>` : ''}
+                ${client && (client.email || client.phone) ? `<p class="m-0 text-sm">${client.email ? `<a class="underline" href="mailto:${escapeHtml(client.email)}">${escapeHtml(client.email)}</a>` : ''}${client.email && client.phone ? ' · ' : ''}${client.phone ? `<a class="underline" href="tel:${escapeHtml(client.phone.replace(/\s/g, ''))}">${escapeHtml(client.phone)}</a>${whatsappHtml(client, p.name)}` : ''}</p>` : ''}
                 <p class="m-0 whitespace-pre-line"><span class="label inline">Description</span><br>${escapeHtml(p.description || 'Aucune')}</p>
                 ${invoice ? `<a href="${escapeHtml(invoice)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm justify-self-start"><i data-lucide="receipt" aria-hidden="true"></i> Ouvrir le devis / la facture</a>` : ''}
             </div>
@@ -2055,7 +2071,7 @@ function renderClients() {
                         ${projects.length ? `<span class="num text-[22px] leading-none whitespace-nowrap">${formatHours(secs)}</span>` : ''}
                     </div>
                     <p class="m-0 flex items-center gap-2"><i data-lucide="mail" class="w-4 h-4 shrink-0 text-[#4D3C58]" aria-hidden="true"></i> ${c.email ? `<a class="underline truncate" href="mailto:${escapeHtml(c.email)}">${escapeHtml(c.email)}</a>` : '<span class="muted">Pas d’email</span>'}</p>
-                    <p class="m-0 flex items-center gap-2"><i data-lucide="phone" class="w-4 h-4 shrink-0 text-[#4D3C58]" aria-hidden="true"></i> ${c.phone ? `<a class="underline" href="tel:${escapeHtml(c.phone.replace(/\s/g, ''))}">${escapeHtml(c.phone)}</a>` : '<span class="muted">Pas de téléphone</span>'}</p>
+                    <p class="m-0 flex items-center gap-2"><i data-lucide="phone" class="w-4 h-4 shrink-0 text-[#4D3C58]" aria-hidden="true"></i> ${c.phone ? `<a class="underline" href="tel:${escapeHtml(c.phone.replace(/\s/g, ''))}">${escapeHtml(c.phone)}</a>${whatsappHtml(c)}` : '<span class="muted">Pas de téléphone</span>'}</p>
                     <div class="pc-only grid gap-1 pt-2 border-t border-dashed border-[#150C1B]/40">
                         <p class="m-0"><span class="muted">Facturation :</span> ${escapeHtml(c.address || '—')}</p>
                         ${c.deliveryAddress ? `<p class="m-0"><span class="muted">Livraison :</span> ${escapeHtml(c.deliveryAddress)}</p>` : ''}
