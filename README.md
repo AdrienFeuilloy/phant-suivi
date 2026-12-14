@@ -10,6 +10,9 @@ Tableau de bord, Chrono & notes, Projets, Planning, Clients, Stats, Gabarits (gr
 ## Où sont les données
 Sur l'appareil (stockage du navigateur) et dans `data.json` du dépôt privé `donnees-privees`, synchronisé par l'API GitHub à chaque modification. Ce dépôt public ne contient que le code : aucune donnée, aucun jeton en clair.
 
+## Rendez-vous Google Agenda
+Les RDV de l'agenda Google « Phant » arrivent dans le Planning et dans la fiche du projet concerné, avec leur description, leurs documents Google et un champ « Notes de réunion » (enregistré dans `data.json`). Ils sont lus dans `JSON_RDV.json` (dépôt privé), écrit par l'automate « Agenda Phant » de `donnees-privees`. Rattachement : `#Nom du projet` dans le titre ou la description, sinon le nom du client dans le titre ; sinon le RDV est proposé « à rattacher ». « Copier le lien » donne une adresse (`#rdv=…`) à coller dans l'événement Google pour revenir sur la note en un clic. Les deadlines et dates d'étapes partent vers un agenda Google « PhantStudio » par le même automate (l'export .ics reste disponible).
+
 ## Connexion
 Identifiant + mot de passe propres à cette appli. Le jeton GitHub est chiffré dans `acces.json` de ce dépôt. Ne jamais le partager avec une autre appli. Si un dépôt est renommé, changer son nom dans les réglages de l'appli et refaire « Activer le login ».
 

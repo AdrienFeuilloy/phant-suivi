@@ -1,7 +1,7 @@
 'use strict';
 
 /* =====================================================================
-   PHANT STUDIO — Suivi & Gestion Projets  (v3.5.0)
+   PHANT STUDIO — Suivi & Gestion Projets  (v3.6.0)
    Données : localStorage (cet appareil) + data.json dans un dépôt
    GitHub PRIVÉ (synchronisation entre appareils).
    ===================================================================== */
@@ -72,7 +72,7 @@ function lsDel(key) { try { localStorage.removeItem(key); } catch (e) { /* rien 
 function safeParse(str, fallback) { try { return str ? JSON.parse(str) : fallback; } catch (e) { return fallback; } }
 
 function emptyData() {
-    return { clients: [], projects: [], sessions: [], notes: '', settings: { monthlyGoalHours: null }, siteTodo: [], updatedAt: null };
+    return { clients: [], projects: [], sessions: [], notes: '', settings: { monthlyGoalHours: null }, siteTodo: [], rdvNotes: {}, rdvLinks: {}, updatedAt: null };
 }
 
 function normalizeProject(p) {
@@ -95,6 +95,8 @@ function normalizeData(d) {
         notes: typeof d.notes === 'string' ? d.notes : '',
         settings: { monthlyGoalHours: null, ...(d.settings || {}) },
         siteTodo: Array.isArray(d.siteTodo) ? d.siteTodo : [],
+        rdvNotes: d.rdvNotes && typeof d.rdvNotes === 'object' ? d.rdvNotes : {},
+        rdvLinks: d.rdvLinks && typeof d.rdvLinks === 'object' ? d.rdvLinks : {},
         updatedAt: d.updatedAt || null
     };
 }
@@ -163,14 +165,14 @@ function refreshIcons() {
 const ACTIONS = {
     switchTab, openConfigModal, exportDataCSV, quickStartTimer, toggleTimerPause, stopTimer, startTimer, pauseTimer,
     discardTimer, fixForgottenTimer, openSessionsModal, openCurrentNotesProject, formatText, clearNotes,
-    loadQuestionnaire, openProjectModal, exportICS, changeCalendarMonth, openClientModal, closeModal, clearSessionFilters,
+    loadQuestionnaire, openProjectModal, exportICS, openRdv, copyRdvLink, changeCalendarMonth, openClientModal, closeModal, clearSessionFilters,
     openManualSessionModal, onManualProjectChange, closeAndOpenConfig,
     editProject, deleteProject, cancelClientModal, cancelProjectModal, suggestBudgetFromPrice, openLoginSetup, openVersionsModal,
     exportBackupJSON, logout, logoutAll, restoreVersion, openProjectDetailModal, editSession, deleteSession, startTimerForProject,
     openManualSessionForProject, addStep, moveStep, deleteStep, deleteLink, openNotesForProject, setProjectFilter,
     editClient, deleteClient, loadSite, toggleSiteTodo, deleteSiteTodo,
     // champs (change / input)
-    onTimerFieldChange, switchNotesTarget, renderProjects, renderClients, renderStats, renderSessions, saveMonthlyGoal,
+    saveRdvNote, linkRdv, onTimerFieldChange, switchNotesTarget, renderProjects, renderClients, renderStats, renderSessions, saveMonthlyGoal,
     toggleBudgetInput, importBackupJSON, toggleStep, renameStep, setStepDate,
     // formulaires (submit)
     saveManualSession, saveClient, saveProject, handleLoginSubmit, handleAuthSubmit, addLink, addSiteTodo
@@ -288,7 +290,7 @@ document.addEventListener('DOMContentLoaded', () => {
     updateAllViews();
     switchNotesTarget(currentNotesTarget, { silent: true });
     restoreTimerUI();
-    switchTab(tabFromHash());
+    routeHash();
     setInterval(refreshTimerDisplay, 1000);
 
     setupEditor();
@@ -415,6 +417,7 @@ async function fetchRemote() {
 async function syncFromGitHub() {
     if (!isConfigured()) { updateSyncBadge('warning', 'Local uniquement'); return; }
     updateSyncBadge('loading', 'Chargement...');
+    loadRdv();
 
     try {
         const remote = await fetchRemote();
@@ -826,6 +829,106 @@ function exportICS() {
 }
 
 /* ---------------------------------------------------------------------
+   RENDEZ-VOUS GOOGLE AGENDA
+   Lus dans JSON_RDV.json (dépôt privé, écrit par l'automate « Agenda Phant », lecture seule ici).
+   Les notes de réunion sont écrites dans le suivi (data.json : rdvNotes) ; rdvLinks = rattachement fait à la main.
+   --------------------------------------------------------------------- */
+let rdvList = (() => { try { return JSON.parse(lsGet('phant_rdv') || '[]'); } catch (e) { return []; } })();
+let pendingRdv = '';
+
+async function loadRdv() {
+    try {
+        const res = await ghFetch(`${repoUrl()}/contents/JSON_RDV.json?nocache=${Date.now()}`, { headers: { 'Accept': 'application/vnd.github.raw+json' } });
+        if (!res.ok) return; // fichier pas encore créé (automate non lancé) : on garde la copie locale
+        const list = (safeParse(await res.text(), {}).rdv || []).filter(r => r && r.id && /^\d{4}-\d{2}-\d{2}/.test(r.s));
+        rdvList = list;
+        lsSet('phant_rdv', JSON.stringify(list));
+        updateAllViews({ skipDetail: false });
+        openPendingRdv();
+    } catch (e) { console.warn('RDV non chargés', e); }
+}
+
+const rdvProjectId = r => { const id = appData.rdvLinks[r.id] || r.p; return id && getProject(id) ? id : ''; };
+const rdvTime = r => r.ad ? 'Journée' : r.s.slice(11, 16).replace(':', 'h');
+const rdvTitle = r => `${r.ad ? '' : rdvTime(r) + ' '}${r.t}`;
+function rdvEvents() { return rdvList.map(r => ({ kind: 'rdv', date: r.s.slice(0, 10), r })); }
+// Étape en cours = première étape non terminée du projet
+function currentStep(p) { return p.steps.find(s => !s.done); }
+
+function rdvRowHtml(e) {
+    const r = e.r, p = getProject(rdvProjectId(r)), c = getClient(r.c);
+    return alertRowHtml({ level: 'info', when: daysTag(daysBetween(todayLocal(), e.date)), title: rdvTitle(r),
+        sub: p ? p.name : c ? `${clientName(c)} · à rattacher` : 'À rattacher', act: 'openRdv', id: r.id });
+}
+
+function rdvLinkHtml(r) {
+    const opts = appData.projects.filter(p => p.status !== 'Terminé').map(p => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join('');
+    return `<div class="row row-nowhen flex-wrap gap-2" id="rdv-${escapeHtml(r.id)}">
+        <span class="what"><b>${escapeHtml(rdvTitle(r))}</b><span>${escapeHtml(formatDateShort(r.s.slice(0, 10)))}</span></span>
+        <select data-change="linkRdv" data-id="${escapeHtml(r.id)}" class="field field-inline min-h-[40px] py-1" aria-label="Projet du rendez-vous ${escapeHtml(r.t)}"><option value="">Choisir un projet…</option>${opts}</select>
+    </div>`;
+}
+
+function rdvCardHtml(r, p) {
+    const id = escapeHtml(r.id), step = currentStep(p), note = appData.rdvNotes[r.id] || '';
+    const docs = (r.docs || []).map(d => { const u = safeUrl(d.u); return u ? `<a href="${escapeHtml(u)}" target="_blank" rel="noopener noreferrer" class="underline font-semibold">${escapeHtml(d.n || 'Document')}</a>` : ''; }).filter(Boolean).join(' · ');
+    return `
+        <div id="rdv-${id}" class="grid gap-2 py-3 border-t border-dashed border-[#150C1B]/40 first:border-t-0">
+            <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                <strong>${escapeHtml(r.t)}</strong>
+                <span class="muted text-sm">${escapeHtml(formatDateShort(r.s.slice(0, 10)))} · ${escapeHtml(rdvTime(r))}${r.loc ? ' · ' + escapeHtml(r.loc) : ''}</span>
+                <button type="button" data-action="copyRdvLink" data-id="${id}" class="link text-sm ml-auto">Copier le lien</button>
+            </div>
+            ${step ? `<p class="m-0 text-sm muted">Étape en cours : ${escapeHtml(step.label)}</p>` : ''}
+            ${r.d ? `<p class="m-0 text-sm whitespace-pre-line line-clamp-6">${escapeHtml(r.d)}</p>` : ''}
+            ${docs ? `<p class="m-0 text-sm">${docs}</p>` : ''}
+            <textarea data-change="saveRdvNote" data-id="${id}" rows="4" placeholder="Notes de réunion…" aria-label="Notes de réunion : ${escapeHtml(r.t)}" class="field">${escapeHtml(note)}</textarea>
+        </div>`;
+}
+
+function rdvSectionHtml(p) {
+    const mine = rdvList.filter(r => rdvProjectId(r) === p.id).sort((a, b) => b.s.localeCompare(a.s));
+    if (!mine.length) return '';
+    return `<section class="sheet-section"><h4 class="sheet-section-title">Rendez-vous <span class="muted">· ${mine.length}</span></h4><div>${mine.map(r => rdvCardHtml(r, p)).join('')}</div></section>`;
+}
+
+function saveRdvNote(id, value) {
+    if (value.trim()) appData.rdvNotes[id] = value; else delete appData.rdvNotes[id];
+    commitChange({ rerender: false });
+}
+function linkRdv(id, projectId) {
+    if (!projectId) return;
+    appData.rdvLinks[id] = projectId;
+    commitChange();
+}
+function rdvUrl(id) { return `${location.origin}${location.pathname}#rdv=${encodeURIComponent(id)}`; }
+async function copyRdvLink(id) {
+    try { await navigator.clipboard.writeText(rdvUrl(id)); alert('Lien copié : colle-le dans la description de l’événement Google.'); }
+    catch (e) { prompt('Copie ce lien :', rdvUrl(id)); }
+}
+function openRdv(id) {
+    const r = rdvList.find(x => x.id === id);
+    if (!r) return;
+    const pid = rdvProjectId(r);
+    if (pid) openProjectDetailModal(pid);
+    else { closeModal('project-detail-modal'); switchTab('planning'); }
+    setTimeout(() => { const el = document.getElementById('rdv-' + id); if (el) { el.scrollIntoView({ block: 'center' }); el.querySelector('textarea, select')?.focus({ preventScroll: true }); } }, 80);
+}
+// Adresse #rdv=… (lien collé dans Google Agenda) : ouvre le rendez-vous une fois la liste chargée
+function openPendingRdv() {
+    if (!pendingRdv || !rdvList.some(r => r.id === pendingRdv)) return;
+    const id = pendingRdv; pendingRdv = '';
+    openRdv(id);
+}
+function routeHash() {
+    const m = /^#rdv=([\w-]+)$/.exec(location.hash);
+    if (!m) { switchTab(tabFromHash()); return; }
+    pendingRdv = m[1];
+    switchTab('dashboard'); // efface #rdv de l'adresse
+    openPendingRdv();
+}
+
+/* ---------------------------------------------------------------------
    FENÊTRES & NAVIGATION
    --------------------------------------------------------------------- */
 const modalOpeners = [];
@@ -908,8 +1011,8 @@ function switchTab(tabId) {
     if (tabId === 'site' && wasHidden) loadSite();
     refreshIcons();
 }
-window.addEventListener('hashchange', () => switchTab(tabFromHash()));
-window.addEventListener('popstate', () => switchTab(tabFromHash()));
+window.addEventListener('hashchange', routeHash);
+window.addEventListener('popstate', routeHash);
 
 function updateAllViews({ skipDetail = false } = {}) {
     populateSelects();
@@ -1195,8 +1298,9 @@ function renderPlanning() {
     document.getElementById('cal-title').innerText = calCursor.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
 
     const events = allEvents();
+    const rdvs = rdvEvents();
     const byDate = {};
-    events.forEach(e => { (byDate[e.date] = byDate[e.date] || []).push(e); });
+    [...events, ...rdvs].forEach(e => { (byDate[e.date] = byDate[e.date] || []).push(e); });
 
     const start = new Date(calCursor);
     const offset = (start.getDay() + 6) % 7; // lundi = 0
@@ -1212,6 +1316,7 @@ function renderPlanning() {
         if (i >= 35 && !inMonth) break;
         const evs = byDate[iso] || [];
         const chips = evs.slice(0, 3).map(e => {
+            if (e.kind === 'rdv') return `<button type="button" data-action="openRdv" data-id="${escapeHtml(e.r.id)}" title="${escapeHtml(rdvTitle(e.r))}" class="cal-ev rdv">${escapeHtml(rdvTitle(e.r))}</button>`;
             const cls = e.kind === 'deadline' ? 'dl' : e.done ? 'done' : 'step';
             const label = e.kind === 'deadline' ? `Deadline · ${e.project.name}` : `${e.label} · ${e.project.name}`;
             return `<button type="button" data-action="openProjectDetailModal" data-id="${escapeHtml(e.project.id)}" title="${escapeHtml(label)}" class="cal-ev ${cls}">${escapeHtml(label)}</button>`;
@@ -1229,9 +1334,13 @@ function renderPlanning() {
     const limit = addDaysIso(today, 30);
     const upcoming = events.filter(e => !e.done && e.date >= today && e.date <= limit);
     const late = events.filter(e => !e.done && e.date < today && e.project.status !== 'Terminé');
+    const rdvSoon = rdvs.filter(e => e.date >= today && e.date <= limit);
+    const rdvFree = rdvs.filter(e => e.date >= today && !rdvProjectId(e.r));
     document.getElementById('planning-upcoming').innerHTML =
+        (rdvSoon.length ? `<div class="row-sub border-t-0">Rendez-vous</div>${rdvSoon.map(rdvRowHtml).join('')}${upcoming.length || late.length ? '<div class="row-sub">Étapes et deadlines</div>' : ''}` : '') +
         (late.length ? `<div class="row-sub border-t-0">En retard</div>${late.map(eventLineHtml).join('')}<div class="row-sub">À venir</div>` : '') +
-        (upcoming.length ? upcoming.map(eventLineHtml).join('') : '<p class="empty"><strong>Rien de prévu.</strong>Ajoutez des dates aux étapes depuis la fiche d’un projet.</p>');
+        (upcoming.length ? upcoming.map(eventLineHtml).join('') : rdvSoon.length ? '' : '<p class="empty"><strong>Rien de prévu.</strong>Ajoutez des dates aux étapes depuis la fiche d’un projet.</p>') +
+        (rdvFree.length ? `<div class="row-sub">RDV à rattacher à un projet</div>${rdvFree.map(e => rdvLinkHtml(e.r)).join('')}` : '');
 }
 
 /* ---------------------------------------------------------------------
@@ -1802,6 +1911,8 @@ function renderProjectDetail(projectId) {
             ${total ? `<div class="bar"><div class="fill" data-pct="${Math.round((done / total) * 100)}"></div></div>` : ''}
             <div>${stepsHtml}</div>
         </section>
+
+        ${rdvSectionHtml(p)}
 
         <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
             <section class="sheet-section content-start">

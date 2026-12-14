@@ -310,6 +310,7 @@ textarea.field { min-height: 72px; }
 .cal-ev { display: block; width: 100%; padding: 2px 4px; border: 0; border-radius: 1px; font: 600 11px/1.25 'Commissioner', sans-serif; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .cal-ev.dl { background: var(--rouge); color: var(--blanc); }
 .cal-ev.step { background: var(--vert); color: var(--encre); }
+.cal-ev.rdv { background: var(--sable); color: var(--encre); box-shadow: inset 0 0 0 1px var(--encre); }
 .cal-ev.done { background: var(--papier); color: var(--gris); text-decoration: line-through; }
 @media (min-width: 640px) { .cal-day { min-height: 96px; } }
 @media (max-width: 639px) { .cal-ev { font-size: 0; height: 6px; padding: 0; pointer-events: none; } }
