@@ -25,7 +25,7 @@
     <header class="masthead">
         <div class="masthead-in">
             <div class="min-w-0">
-                <h1 class="wordmark m-0">PHANT STUDIO <span class="version">v3.7.0</span></h1>
+                <h1 class="wordmark m-0">PHANT STUDIO <span class="version">v3.8.0</span></h1>
                 <div class="brand-sub">
                     <span id="sync-status-badge" class="sync sync-warning" role="status">Local uniquement</span>
                     <span class="tagline hidden lg:inline">Chaque création en fait rêver d’autres.</span>
@@ -508,6 +508,10 @@
                         <label for="client-delivery-address" class="label">Adresse de livraison</label>
                         <textarea id="client-delivery-address" rows="2" class="field"></textarea>
                     </div>
+                    <label class="flex items-center gap-2 font-semibold text-[15px] cursor-pointer">
+                        <input type="checkbox" id="client-fictif" class="check">
+                        Client d'entraînement (faux client, hors Stats)
+                    </label>
                 </div>
                 <div class="sheet-foot">
                     <button type="button" data-action="cancelClientModal" class="btn">Annuler</button>
@@ -534,7 +538,7 @@
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div>
                             <label for="project-client-id" class="label">Client *</label>
-                            <select id="project-client-id" required class="field">
+                            <select id="project-client-id" required class="field" data-change="onProjectClientChange" data-with-value>
                                 <option value="">-- Sélectionner un client --</option>
                             </select>
                             <p id="project-no-client-hint" class="hidden err text-[13px] mt-1 mb-0">Créez d'abord un client dans l'onglet « Clients ».</p>
@@ -587,7 +591,7 @@
                     </div>
                     <label class="flex items-center gap-2 font-semibold text-[15px] cursor-pointer">
                         <input type="checkbox" id="project-fictif" class="check">
-                        Projet d'entraînement (brief fictif, hors chiffre d'affaires et alertes)
+                        Projet d'entraînement (brief fictif, hors Stats et chiffre d'affaires)
                     </label>
                 </div>
                 <div class="sheet-foot">

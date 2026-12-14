@@ -10,6 +10,9 @@ Tableau de bord (avec le chrono), Projets, Planning, Clients, Stats, Gabarits (g
 ## La fiche projet
 Trois zones : **Brief** (ce que veut le client ; boutons pour insérer le questionnaire de chaque type), **Étapes** (une liste par type coché, tuiles à glisser par la poignée, au clavier avec les flèches) et **Journal** (une seule chronologie : notes libres `journal`, notes de RDV `rdvNotes`, notes de session). Un projet peut avoir plusieurs types (`types` ; `type` garde le premier pour les automates). L'ancien carnet (`notes`) est repris une fois comme première note du journal et reste dans `data.json`. « Démarrer le RDV » lance le chrono et ouvre la note du RDV.
 
+## Statuts et entraînement
+7 statuts : Premier contact, Devis envoyé, En cours, En pause, Livré (fichiers envoyés, solde pas encore vu dans Qonto : alerte « Solde à vérifier » après 15 jours), Terminé, Sans suite. Un client ou un projet coché « Entraînement » s'affiche partout avec son badge pointillé, et n'est exclu que des Stats et du chiffre d'affaires.
+
 ## Où sont les données
 Sur l'appareil (stockage du navigateur) et dans `data.json` du dépôt privé `donnees-privees`, synchronisé par l'API GitHub à chaque modification. Ce dépôt public ne contient que le code : aucune donnée, aucun jeton en clair.
 

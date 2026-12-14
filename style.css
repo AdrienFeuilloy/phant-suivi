@@ -209,6 +209,12 @@ textarea.field { min-height: 72px; }
 .st-devis::before { background: var(--jaune); }
 .st-pause { color: var(--gris); }
 .st-pause::before { background: transparent; outline: 1.5px solid var(--gris); outline-offset: -1.5px; }
+.st-contact { color: var(--encre); }
+.st-contact::before { background: transparent; outline: 1.5px solid var(--vert); outline-offset: -1.5px; }
+.st-livre { color: var(--encre); }
+.st-livre::before { background: var(--rouge); }
+.st-sans { color: var(--gris); text-decoration: line-through; }
+.st-sans::before { background: var(--filet-fort); }
 .st-fini { color: var(--encre); }
 .st-fini::before { background: var(--encre); }
 .st-fictif { color: var(--gris); }

@@ -1,7 +1,7 @@
 'use strict';
 
 /* =====================================================================
-   PHANT STUDIO — Suivi & Gestion Projets  (v3.7.0)
+   PHANT STUDIO — Suivi & Gestion Projets  (v3.8.0)
    Données : localStorage (cet appareil) + data.json dans un dépôt
    GitHub PRIVÉ (synchronisation entre appareils).
    ===================================================================== */
@@ -21,7 +21,10 @@ const DEFAULT_RATE = 45;
 const FORGOTTEN_TIMER_SECS = 4 * 3600;
 const QUOTE_FOLLOWUP_DAYS = 10;
 
-const STATUSES = ['Devis envoyé', 'En cours', 'En pause', 'Terminé'];
+const STATUSES = ['Premier contact', 'Devis envoyé', 'En cours', 'En pause', 'Livré', 'Terminé', 'Sans suite'];
+const CLOSED = ['Terminé', 'Sans suite'];            // hors des projets actifs
+const DELIVERED = ['Livré', 'Terminé', 'Sans suite']; // plus d'alerte de deadline ni d'étape en retard
+const PAYMENT_FOLLOWUP_DAYS = 15;
 
 const PROJECT_TYPES = {
     mariage: {
@@ -184,7 +187,7 @@ const ACTIONS = {
     editClient, deleteClient, loadSite, toggleSiteTodo, deleteSiteTodo,
     // champs (change / input)
     linkRdv, saveBrief, renderProjects, renderClients, renderStats, renderSessions, saveMonthlyGoal,
-    toggleBudgetInput, importBackupJSON, toggleStep, renameStep, setStepDate,
+    toggleBudgetInput, importBackupJSON, onProjectClientChange, toggleStep, renameStep, setStepDate,
     // formulaires (submit)
     saveManualSession, saveClient, saveProject, handleLoginSubmit, handleAuthSubmit, addLink, addSiteTodo, addJournal, saveJournalEdit
 };
@@ -249,8 +252,10 @@ function b64DecodeUtf8(b64) {
 }
 
 function getProject(id) { return appData.projects.find(p => p.id === id); }
-// Projet d'entraînement (brief fictif) : hors CA, heures du mois, alertes et compteurs
+// Entraînement (projet ou client fictif) : visible partout avec son badge, exclu seulement des Stats et des totaux
 function isReal(p) { return !!p && !p.fictif; }
+function isClosed(p) { return CLOSED.includes(p.status); }
+function isDelivered(p) { return DELIVERED.includes(p.status); }
 function fictifTag(p) { return p && p.fictif ? '<span class="st st-fictif">Entraînement</span>' : ''; }
 function getClient(id) { return appData.clients.find(c => c.id === id); }
 function clientName(c) { return c ? `${c.firstname || ''} ${c.lastname || ''}`.trim() || 'Sans nom' : 'Client inconnu'; }
@@ -866,7 +871,7 @@ function rdvRowHtml(e) {
 }
 
 function rdvLinkHtml(r) {
-    const opts = appData.projects.filter(p => p.status !== 'Terminé').map(p => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join('');
+    const opts = appData.projects.filter(p => !isClosed(p)).map(p => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join('');
     return `<div class="row row-nowhen flex-wrap gap-2" id="rdv-${escapeHtml(r.id)}">
         <span class="what"><b>${escapeHtml(rdvTitle(r))}</b><span>${escapeHtml(formatDateShort(r.s.slice(0, 10)))}</span></span>
         <select data-change="linkRdv" data-id="${escapeHtml(r.id)}" class="field field-inline min-h-[40px] py-1" aria-label="Projet du rendez-vous ${escapeHtml(r.t)}"><option value="">Choisir un projet…</option>${opts}</select>
@@ -1005,7 +1010,7 @@ function updateAllViews({ skipDetail = false } = {}) {
 
 function projectOptionsHtml() {
     return sortedProjects().map(p => {
-        const label = `${p.name} (${clientName(getClient(p.clientId))})${p.status === 'Terminé' ? ' — terminé' : ''}`;
+        const label = `${p.name} (${clientName(getClient(p.clientId))})${isClosed(p) ? ' — ' + p.status.toLowerCase() : ''}`;
         return `<option value="${escapeHtml(p.id)}">${escapeHtml(label)}</option>`;
     }).join('');
 }
@@ -1022,8 +1027,8 @@ function populateSelects() {
 
     const filterSel = document.getElementById('sessions-filter-project');
     const fVal = filterSel.value;
-    filterSel.innerHTML = '<option value="">Tous les projets</option>' + options;
-    filterSel.value = getProject(fVal) ? fVal : '';
+    filterSel.innerHTML = '<option value="">Tous les projets</option><option value="fictif">Entraînement seulement</option>' + options;
+    filterSel.value = getProject(fVal) || fVal === 'fictif' ? fVal : '';
 
     const clientSelect = document.getElementById('project-client-id');
     const currentClientVal = clientSelect.value;
@@ -1049,9 +1054,9 @@ function projectLastActivity(p) {
 }
 
 function sortedProjects() {
-    const order = { 'En cours': 0, 'Devis envoyé': 1, 'En pause': 2, 'Terminé': 3 };
+    const order = { 'En cours': 0, 'Premier contact': 1, 'Devis envoyé': 2, 'Livré': 3, 'En pause': 4, 'Terminé': 5, 'Sans suite': 6 };
     return [...appData.projects].sort((a, b) =>
-        (order[a.status] ?? 4) - (order[b.status] ?? 4) || projectLastActivity(b).localeCompare(projectLastActivity(a)));
+        (order[a.status] ?? 7) - (order[b.status] ?? 7) || projectLastActivity(b).localeCompare(projectLastActivity(a)));
 }
 
 function sortedSessions(list) {
@@ -1071,7 +1076,7 @@ function stepsProgress(p) {
 
 function lateSteps(p) {
     const today = todayLocal();
-    return p.status === 'Terminé' ? [] : p.steps.filter(s => !s.done && s.date && s.date < today);
+    return isDelivered(p) ? [] : p.steps.filter(s => !s.done && s.date && s.date < today);
 }
 
 function nextStep(p) { return p.steps.find(s => !s.done); }
@@ -1081,7 +1086,7 @@ function deadlineInfo(p) {
     const days = daysBetween(todayLocal(), p.deadline);
     let level = 'normal';
     let txt = `Deadline : ${formatDateFr(p.deadline)}`;
-    if (p.status !== 'Terminé') {
+    if (!isDelivered(p)) {
         if (days < 0) { level = 'late'; txt += ` (dépassée de ${-days} j)`; }
         else if (days === 0) { level = 'late'; txt += ' (aujourd\'hui !)'; }
         else if (days <= 7) { level = 'soon'; txt += ` (dans ${days} j)`; }
@@ -1097,7 +1102,7 @@ function deadlineBadge(p) {
     return `<span class="tag ${cls}"><i data-lucide="calendar-clock" class="w-4 h-4" aria-hidden="true"></i> ${escapeHtml(info.txt)}</span>`;
 }
 
-const STATUS_CLASS = { 'Devis envoyé': 'st-devis', 'En cours': 'st-cours', 'En pause': 'st-pause', 'Terminé': 'st-fini' };
+const STATUS_CLASS = { 'Premier contact': 'st-contact', 'Devis envoyé': 'st-devis', 'En cours': 'st-cours', 'En pause': 'st-pause', 'Livré': 'st-livre', 'Terminé': 'st-fini', 'Sans suite': 'st-sans' };
 function statusBadge(status) {
     return `<span class="st ${STATUS_CLASS[status] || 'st-pause'}">${escapeHtml(status)}</span>`;
 }
@@ -1105,8 +1110,8 @@ function statusBadge(status) {
 /* ---------------------------------------------------------------------
    TABLEAU DE BORD
    --------------------------------------------------------------------- */
-function monthSecs(key) {
-    return appData.sessions.filter(s => (s.date || '').startsWith(key) && isReal(getProject(s.projectId))).reduce((a, s) => a + (Number(s.durationSeconds) || 0), 0);
+function monthSecs(key, withFictif = false) {
+    return appData.sessions.filter(s => (s.date || '').startsWith(key) && (withFictif ? getProject(s.projectId) : isReal(getProject(s.projectId)))).reduce((a, s) => a + (Number(s.durationSeconds) || 0), 0);
 }
 
 // Durée courte pour la colonne « quand » : −2 j, Auj., 6 j
@@ -1117,11 +1122,15 @@ function computeAlerts() {
     const today = todayLocal();
 
     if (timerState.startedAt && timerElapsed() > FORGOTTEN_TIMER_SECS) {
-        alerts.push({ level: 'late', when: '4 h+', title: 'Chrono oublié ?', sub: `Il tourne depuis ${formatHours(timerElapsed())}`, act: 'switchTab', arg: 'timer' });
+        alerts.push({ level: 'late', when: '4 h+', title: 'Chrono oublié ?', sub: `Il tourne depuis ${formatHours(timerElapsed())}`, act: 'switchTab', arg: 'dashboard' });
     }
 
     appData.projects.forEach(p => {
-        if (p.status === 'Terminé' || p.fictif) return;
+        if (p.status === 'Livré') {
+            const since = (p.statusChangedAt || '').slice(0, 10), n = since ? daysBetween(since, today) : 0;
+            if (n >= PAYMENT_FOLLOWUP_DAYS) alerts.push({ level: 'info', when: `${n} j`, title: 'Solde à vérifier', sub: `${p.name} · livré il y a ${n} j`, act: 'openProjectDetailModal', id: p.id, sort: 40 });
+        }
+        if (isDelivered(p)) return;
         const info = deadlineInfo(p);
         if (info && info.level !== 'normal') {
             alerts.push({ level: info.level, kind: 'deadline', pid: p.id, when: daysTag(info.days), title: info.days < 0 ? 'Deadline dépassée' : info.days === 0 ? 'Deadline aujourd’hui' : 'Deadline proche', sub: `${p.name} · ${formatDateShort(p.deadline)}`, act: 'openProjectDetailModal', id: p.id, sort: info.days });
@@ -1174,7 +1183,7 @@ function renderDashboard() {
 
     // Le mois en cours
     const thisMonth = todayLocal().slice(0, 7);
-    const mSecs = monthSecs(thisMonth);
+    const mSecs = monthSecs(thisMonth, true);
     const monthName = new Date().toLocaleDateString('fr-FR', { month: 'long' });
     document.getElementById('dash-month-title').innerText = monthName;
     document.getElementById('dash-month-hours').innerText = formatHours(mSecs);
@@ -1187,15 +1196,15 @@ function renderDashboard() {
         <div class="ruler ${pct > 100 ? 'over' : ''}" role="img" aria-label="${pct} % de l'objectif de ${goal} heures">${Array.from({ length: 20 }, (_, i) => `<i class="${i < on ? 'on' : ''}"></i>`).join('')}</div>
         <div class="ruler-scale" aria-hidden="true"><span>0 h</span><span>${Math.round(goal / 2)} h</span><span>${goal} h</span></div>`
         : `<button type="button" data-action="switchTab" data-arg="stats" class="link">Fixer un objectif mensuel</button>`;
-    document.getElementById('dash-active-projects').innerText = appData.projects.filter(p => p.status === 'En cours' && !p.fictif).length;
-    document.getElementById('dash-total-clients').innerText = appData.clients.filter(c => !c.fictif).length;
+    document.getElementById('dash-active-projects').innerText = appData.projects.filter(p => p.status === 'En cours').length;
+    document.getElementById('dash-total-clients').innerText = appData.clients.length;
 
     // À surveiller : alertes + échéances des 14 prochains jours, dans un seul bloc
     const alerts = computeAlerts();
     const today = todayLocal();
     const limit = addDaysIso(today, 14);
     const flagged = new Set(alerts.filter(a => a.kind === 'deadline').map(a => a.pid));
-    const upcoming = allEvents().filter(e => !e.done && !e.project.fictif && e.date >= today && e.date <= limit && e.project.status !== 'Terminé'
+    const upcoming = allEvents().filter(e => !e.done && e.date >= today && e.date <= limit && !isDelivered(e.project)
         && !(e.kind === 'deadline' && flagged.has(e.project.id))).slice(0, 6);
     document.getElementById('dash-alert-count').innerText = alerts.length || '';
     document.getElementById('dash-alerts').innerHTML =
@@ -1234,7 +1243,7 @@ function renderDashboard() {
 function allEvents() {
     const events = [];
     appData.projects.forEach(p => {
-        if (p.deadline) events.push({ uid: `dl-${p.id}`, kind: 'deadline', date: p.deadline, label: 'Deadline', project: p, done: p.status === 'Terminé' });
+        if (p.deadline) events.push({ uid: `dl-${p.id}`, kind: 'deadline', date: p.deadline, label: 'Deadline', project: p, done: isDelivered(p) });
         p.steps.forEach(s => {
             if (s.date) events.push({ uid: `st-${p.id}-${s.id}`, kind: 'step', date: s.date, label: s.label, project: p, done: !!s.done });
         });
@@ -1300,7 +1309,7 @@ function renderPlanning() {
 
     const limit = addDaysIso(today, 30);
     const upcoming = events.filter(e => !e.done && e.date >= today && e.date <= limit);
-    const late = events.filter(e => !e.done && e.date < today && e.project.status !== 'Terminé');
+    const late = events.filter(e => !e.done && e.date < today && !isDelivered(e.project));
     const rdvSoon = rdvs.filter(e => e.date >= today && e.date <= limit);
     const rdvFree = rdvs.filter(e => e.date >= today && !rdvProjectId(e.r));
     document.getElementById('planning-upcoming').innerHTML =
@@ -1753,10 +1762,12 @@ function renderSessions() {
     const month = document.getElementById('sessions-filter-month').value;
     const proj = document.getElementById('sessions-filter-project').value;
     const list = sortedSessions(appData.sessions.filter(s =>
-        (!month || (s.date || '').startsWith(month)) && (!proj || s.projectId === proj)));
+        (!month || (s.date || '').startsWith(month)) && (!proj || s.projectId === proj || (proj === 'fictif' && !isReal(getProject(s.projectId))))));
+    const real = list.filter(s => isReal(getProject(s.projectId))), train = sumSecs(list) - sumSecs(real);
 
-    document.getElementById('sessions-total').innerText = list.length
-        ? `${list.length} session(s) · ${formatHours(sumSecs(list))} au total` : '';
+    document.getElementById('sessions-total').innerText = !list.length ? ''
+        : proj === 'fictif' ? `${list.length} session(s) d'entraînement · ${formatHours(train)}`
+        : `${real.length} session(s) · ${formatHours(sumSecs(real))} au total${train ? ` (+ ${formatHours(train)} d'entraînement, hors total)` : ''}`;
 
     if (list.length === 0) {
         tbody.innerHTML = `<tr><td colspan="6" class="empty">${appData.sessions.length ? 'Aucune session pour ces filtres.' : 'Aucune session enregistrée. Lancez le chrono ou ajoutez une session manuelle.'}</td></tr>`;
@@ -1768,7 +1779,7 @@ function renderSessions() {
             <tr>
                 <td class="whitespace-nowrap font-semibold">${escapeHtml(formatDateFr(s.date))}</td>
                 <td class="t-num text-right sm:hidden">${formatHours(Number(s.durationSeconds) || 0)}</td>
-                <td class="t-wide">${p ? `<button type="button" class="link text-left py-0" data-action="openProjectDetailModal" data-id="${escapeHtml(p.id)}">${escapeHtml(p.name)}</button>` : '<span class="err">Projet supprimé</span>'}</td>
+                <td class="t-wide">${p ? `<button type="button" class="link text-left py-0" data-action="openProjectDetailModal" data-id="${escapeHtml(p.id)}">${escapeHtml(p.name)}</button> ${fictifTag(p)}` : '<span class="err">Projet supprimé</span>'}</td>
                 <td class="t-wide muted">${escapeHtml(sessionKind(s))}</td>
                 <td class="t-num hidden sm:table-cell">${formatHours(Number(s.durationSeconds) || 0)}</td>
                 <td class="t-wide">${escapeHtml(s.notes || '')}</td>
@@ -2126,7 +2137,7 @@ function renderProjects() {
     const filters = [['actifs', 'Actifs'], ...STATUSES.map(s => [s, s]), ['fictif', 'Entraînement'], ['tous', 'Tous']];
     document.getElementById('project-status-filters').innerHTML = filters.map(([k, label]) => {
         const count = k === 'tous' ? appData.projects.length : k === 'actifs'
-            ? appData.projects.filter(p => p.status !== 'Terminé').length
+            ? appData.projects.filter(p => !isClosed(p)).length
             : k === 'fictif' ? appData.projects.filter(p => p.fictif).length
             : appData.projects.filter(p => p.status === k).length;
         return `<button type="button" data-action="setProjectFilter" data-id="${escapeHtml(k)}" class="chip" aria-pressed="${projectStatusFilter === k}">${escapeHtml(label)} <span class="n">${count}</span></button>`;
@@ -2134,7 +2145,7 @@ function renderProjects() {
 
     const q = (document.getElementById('project-search').value || '').trim().toLowerCase();
     const list = sortedProjects().filter(p => {
-        if (projectStatusFilter === 'actifs' && p.status === 'Terminé') return false;
+        if (projectStatusFilter === 'actifs' && isClosed(p)) return false;
         if (projectStatusFilter === 'fictif' && !p.fictif) return false;
         if (!['actifs', 'tous', 'fictif'].includes(projectStatusFilter) && p.status !== projectStatusFilter) return false;
         if (!q) return true;
@@ -2162,7 +2173,7 @@ function renderProjects() {
             </div>` : '';
 
         return `
-            <article class="card ${p.status === 'Terminé' ? 'is-done' : ''}">
+            <article class="card ${isClosed(p) ? 'is-done' : ''}">
                 <button type="button" class="card-main grid gap-2" data-action="openProjectDetailModal" data-id="${escapeHtml(p.id)}">
                     <span class="flex items-start justify-between gap-3">
                         <span class="card-title">${escapeHtml(p.name)}</span>
@@ -2225,12 +2236,15 @@ function openProjectModal(id = null) {
         document.getElementById('project-status').value = 'En cours';
         setFormTypes([]);
         document.getElementById('project-steps-hint').classList.remove('hidden');
+        document.getElementById('project-fictif').checked = false;
     }
     toggleBudgetInput();
     openModal('project-modal');
 }
 
 function cancelProjectModal() { closeModal('project-modal'); }
+// Nouveau projet pour un client d'entraînement : coché « entraînement » d'office
+function onProjectClientChange(cid) { if (!document.getElementById('project-id').value) document.getElementById('project-fictif').checked = !!(getClient(cid) || {}).fictif; }
 function setFormTypes(types) { document.querySelectorAll('#project-types input').forEach(i => { i.checked = types.includes(i.value); }); }
 
 function saveProject(e) {
@@ -2326,7 +2340,7 @@ function renderClients() {
                     <div class="flex items-start justify-between gap-3">
                         <div class="min-w-0">
                             <h3 class="card-title m-0">${escapeHtml(clientName(c))}</h3>
-                            <p class="card-meta m-0">${escapeHtml(c.company || 'Particulier')}</p>
+                            <p class="card-meta m-0">${escapeHtml(c.company || 'Particulier')} ${fictifTag(c)}</p>
                         </div>
                         ${projects.length ? `<span class="num text-[22px] leading-none whitespace-nowrap">${formatHours(secs)}</span>` : ''}
                     </div>
@@ -2360,6 +2374,7 @@ function openClientModal(id = null, prefill = null) {
         set('client-firstname', c.firstname); set('client-lastname', c.lastname); set('client-company', c.company);
         set('client-email', c.email); set('client-phone', c.phone); set('client-address', c.address);
         set('client-delivery-address', c.deliveryAddress);
+        document.getElementById('client-fictif').checked = !!c.fictif;
     } else {
         document.getElementById('client-modal-title').innerText = 'Nouveau client';
         document.getElementById('client-form').reset();
@@ -2385,7 +2400,8 @@ function saveClient(e) {
         email: document.getElementById('client-email').value.trim(),
         phone: document.getElementById('client-phone').value.trim(),
         address: document.getElementById('client-address').value.trim(),
-        deliveryAddress: document.getElementById('client-delivery-address').value.trim()
+        deliveryAddress: document.getElementById('client-delivery-address').value.trim(),
+        fictif: document.getElementById('client-fictif').checked
     };
     const index = id ? appData.clients.findIndex(c => c.id === id) : -1;
     if (index !== -1) appData.clients[index] = clientData;
