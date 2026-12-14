@@ -1,0 +1,15 @@
+{
+  "timeZone": "Europe/Paris",
+  "runtimeVersion": "V8",
+  "exceptionLogging": "STACKDRIVER",
+  "oauthScopes": [
+    "https://www.googleapis.com/auth/gmail.addons.execute",
+    "https://www.googleapis.com/auth/gmail.addons.current.message.readonly",
+    "https://www.googleapis.com/auth/script.external_request"
+  ],
+  "urlFetchWhitelist": ["https://api.github.com/"],
+  "addOns": {
+    "common": { "name": "PHANT. suivi", "logoUrl": "https://adrienfeuilloy.github.io/phant-suivi/accueil/icons/icon-192.png" },
+    "gmail": { "contextualTriggers": [{ "unconditional": {}, "onTriggerFunction": "onMail" }] }
+  }
+}

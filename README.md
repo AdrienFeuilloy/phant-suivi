@@ -13,6 +13,9 @@ Trois zones : **Brief** (ce que veut le client ; boutons pour insérer le questi
 ## Statuts et entraînement
 7 statuts : Premier contact, Devis envoyé, En cours, En pause, Livré (fichiers envoyés, solde pas encore vu dans Qonto : alerte « Solde à vérifier » après 15 jours), Terminé, Sans suite. Un client ou un projet coché « Entraînement » s'affiche partout avec son badge pointillé, et n'est exclu que des Stats et du chiffre d'affaires.
 
+## Bouton Gmail
+Le dossier `gmail/` contient un module Gmail (Google Apps Script) : depuis un mail, « Ajouter au suivi » crée le projet en « Premier contact », avec le client et une note de journal (extrait + lien du mail). Installation : `gmail/LISEZMOI.md`. Si l'appli a des changements non envoyés au même moment, elle garde les projets ajoutés ailleurs depuis la dernière synchro (ceux créés après elle).
+
 ## Où sont les données
 Sur l'appareil (stockage du navigateur) et dans `data.json` du dépôt privé `donnees-privees`, synchronisé par l'API GitHub à chaque modification. Ce dépôt public ne contient que le code : aucune donnée, aucun jeton en clair.
 

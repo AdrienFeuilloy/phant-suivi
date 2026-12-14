@@ -1,7 +1,7 @@
 'use strict';
 
 /* =====================================================================
-   PHANT STUDIO — Suivi & Gestion Projets  (v3.9.0)
+   PHANT STUDIO — Suivi & Gestion Projets  (v3.10.0)
    Données : localStorage (cet appareil) + data.json dans un dépôt
    GitHub PRIVÉ (synchronisation entre appareils).
    ===================================================================== */
@@ -426,6 +426,19 @@ async function fetchRemote() {
     return { exists: true, sha: json.sha, data: normalizeData(safeParse(text, {})) };
 }
 
+// Projets ajoutés ailleurs (bouton Gmail, Cerveau) depuis la dernière synchro : on les garde avant d'écraser le fichier
+function addRemoteNew(remote) {
+    const since = lsGet(LS.lastSynced) || '';
+    if (!since || !remote) return;
+    const have = new Set(appData.projects.map(p => p.id)), cids = new Set(appData.clients.map(c => c.id));
+    const fresh = remote.projects.filter(p => !have.has(p.id) && (p.createdAt || '') > since);
+    if (!fresh.length) return;
+    appData.clients.push(...remote.clients.filter(c => !cids.has(c.id) && fresh.some(p => p.clientId === c.id)));
+    appData.projects.push(...fresh);
+    lsSet(LS.data, JSON.stringify(appData));
+    updateAllViews();
+}
+
 async function syncFromGitHub() {
     if (!isConfigured()) { updateSyncBadge('warning', 'Local uniquement'); return; }
     updateSyncBadge('loading', 'Chargement...');
@@ -453,6 +466,7 @@ async function syncFromGitHub() {
         }
 
         if (keepLocal) {
+            if (remote.exists) addRemoteNew(remote.data);
             if (!appData.updatedAt) appData.updatedAt = new Date().toISOString();
             lsSet(LS.data, JSON.stringify(appData));
             await pushToGitHub();
@@ -504,7 +518,7 @@ async function pushToGitHub() {
 
 async function pushOnce() {
     updateSyncBadge('loading', 'Enregistrement...');
-    const snapshot = JSON.stringify(appData, null, 2);
+    let snapshot = JSON.stringify(appData, null, 2);
     const snapshotUpdatedAt = appData.updatedAt;
 
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -531,6 +545,8 @@ async function pushOnce() {
         if ((res.status === 409 || res.status === 422) && attempt === 0) {
             const remote = await fetchRemote();
             fileSha = remote.sha;
+            addRemoteNew(remote.data);
+            snapshot = JSON.stringify(appData, null, 2);
             continue;
         }
         throw new GitHubError(res.status, ghErrorText(res.status));
