@@ -5,13 +5,16 @@ Appli web installable (téléphone et ordinateur) pour suivre les projets de Pha
 Site statique (HTML, CSS, JavaScript), sans outil de compilation, hébergé sur GitHub Pages : https://adrienfeuilloy.github.io/phant-suivi/
 
 ## Les onglets
-Tableau de bord, Chrono & notes, Projets, Planning, Clients, Stats, Gabarits (grilles de composition à télécharger en SVG), Site (pages en ligne ou en travail, liste « Avant le lancement », derniers changements ; lecture seule).
+Tableau de bord (avec le chrono), Projets, Planning, Clients, Stats, Gabarits (grilles de composition à télécharger en SVG), Site (pages en ligne ou en travail, liste « Avant le lancement », derniers changements ; lecture seule).
+
+## La fiche projet
+Trois zones : **Brief** (ce que veut le client ; boutons pour insérer le questionnaire de chaque type), **Étapes** (une liste par type coché, tuiles à glisser par la poignée, au clavier avec les flèches) et **Journal** (une seule chronologie : notes libres `journal`, notes de RDV `rdvNotes`, notes de session). Un projet peut avoir plusieurs types (`types` ; `type` garde le premier pour les automates). L'ancien carnet (`notes`) est repris une fois comme première note du journal et reste dans `data.json`. « Démarrer le RDV » lance le chrono et ouvre la note du RDV.
 
 ## Où sont les données
 Sur l'appareil (stockage du navigateur) et dans `data.json` du dépôt privé `donnees-privees`, synchronisé par l'API GitHub à chaque modification. Ce dépôt public ne contient que le code : aucune donnée, aucun jeton en clair.
 
 ## Rendez-vous Google Agenda
-Les RDV de l'agenda Google « Phant » arrivent dans le Planning et dans la fiche du projet concerné, avec leur description, leurs documents Google et un champ « Notes de réunion » (enregistré dans `data.json`). Ils sont lus dans `JSON_RDV.json` (dépôt privé), écrit par l'automate « Agenda Phant » de `donnees-privees`. Rattachement : `#Nom du projet` dans le titre ou la description, sinon le nom du client dans le titre ; sinon le RDV est proposé « à rattacher ». « Copier le lien » donne une adresse (`#rdv=…`) à coller dans l'événement Google pour revenir sur la note en un clic. Les deadlines et dates d'étapes partent vers un agenda Google « PhantStudio » par le même automate (l'export .ics reste disponible).
+Les RDV de l'agenda Google « Phant » arrivent dans le Planning et dans la fiche du projet concerné, avec leur description, leurs documents Google et leur note de réunion dans le journal du projet (enregistrée dans `data.json`). Ils sont lus dans `JSON_RDV.json` (dépôt privé), écrit par l'automate « Agenda Phant » de `donnees-privees`. Rattachement : `#Nom du projet` dans le titre ou la description, sinon le nom du client dans le titre ; sinon le RDV est proposé « à rattacher ». « Copier le lien » donne une adresse (`#rdv=…`) à coller dans l'événement Google pour revenir sur la note en un clic. Les deadlines et dates d'étapes partent vers un agenda Google « PhantStudio » par le même automate (l'export .ics reste disponible).
 
 ## Connexion
 Identifiant + mot de passe propres à cette appli. Le jeton GitHub est chiffré dans `acces.json` de ce dépôt. Ne jamais le partager avec une autre appli. Si un dépôt est renommé, changer son nom dans les réglages de l'appli et refaire « Activer le login ».

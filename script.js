@@ -1,7 +1,7 @@
 'use strict';
 
 /* =====================================================================
-   PHANT STUDIO — Suivi & Gestion Projets  (v3.6.0)
+   PHANT STUDIO — Suivi & Gestion Projets  (v3.7.0)
    Données : localStorage (cet appareil) + data.json dans un dépôt
    GitHub PRIVÉ (synchronisation entre appareils).
    ===================================================================== */
@@ -11,7 +11,6 @@ const LS = {
     dirty: 'phant_dirty',
     lastSynced: 'phant_last_synced',
     timer: 'phant_timer',
-    notesTarget: 'phant_notes_target',
     ghUser: 'phant_gh_user',
     ghRepo: 'phant_gh_repo',
     ghToken: 'phant_gh_token',
@@ -58,7 +57,7 @@ let saveAgain = false;
 
 
 let timerState = loadTimerState();
-let currentNotesTarget = lsGet(LS.notesTarget) || 'general';
+let editingJournal = ''; // entrée du journal ouverte en écriture : « note:id » ou « rdv:id »
 let openProjectDetailId = null;
 let projectStatusFilter = 'actifs';
 let calCursor = firstOfMonth(new Date());
@@ -75,10 +74,22 @@ function emptyData() {
     return { clients: [], projects: [], sessions: [], notes: '', settings: { monthlyGoalHours: null }, siteTodo: [], rdvNotes: {}, rdvLinks: {}, updatedAt: null };
 }
 
+// Texte brut d'un ancien carnet HTML (DOMParser : rien n'est exécuté ni chargé)
+function htmlToText(html) {
+    const doc = new DOMParser().parseFromString(String(html || '').replace(/<\/(p|h\d|li|div)>|<br\s*\/?>/gi, '$&\n'), 'text/html');
+    return (doc.body.textContent || '').replace(/\n{3,}/g, '\n\n').trim();
+}
+
 function normalizeProject(p) {
+    const types = [...new Set((Array.isArray(p.types) ? p.types : [p.type]).filter(t => PROJECT_TYPES[t]))];
+    if (!types.length) types.push('autre');
+    const carnet = Array.isArray(p.journal) ? '' : htmlToText(p.notes);
     return {
         ...p,
-        type: PROJECT_TYPES[p.type] ? p.type : 'autre',
+        type: types[0], // gardé pour les automates qui lisent un seul type
+        types,
+        // L'ancien carnet (notes, gardé tel quel) devient la première note du journal
+        journal: Array.isArray(p.journal) ? p.journal : carnet ? [{ id: uid('j_'), at: p.createdAt || '', text: carnet }] : [],
         status: STATUSES.includes(p.status) ? p.status : 'En cours',
         steps: Array.isArray(p.steps) ? p.steps : [],
         links: Array.isArray(p.links) ? p.links : [],
@@ -163,19 +174,19 @@ function refreshIcons() {
    (+ data-id, data-arg, data-arg2) ; seuls les noms listés ici répondent.
    --------------------------------------------------------------------- */
 const ACTIONS = {
-    switchTab, openConfigModal, exportDataCSV, quickStartTimer, toggleTimerPause, stopTimer, startTimer, pauseTimer,
-    discardTimer, fixForgottenTimer, openSessionsModal, openCurrentNotesProject, formatText, clearNotes,
-    loadQuestionnaire, openProjectModal, exportICS, openRdv, copyRdvLink, changeCalendarMonth, openClientModal, closeModal, clearSessionFilters,
+    switchTab, openConfigModal, exportDataCSV, quickStartTimer, toggleTimerPause, stopTimer, pauseTimer,
+    discardTimer, fixForgottenTimer, openSessionsModal, insertQuestionnaire, editJournal, cancelJournalEdit, deleteJournal, startRdv,
+    openProjectModal, exportICS, openRdv, copyRdvLink, changeCalendarMonth, openClientModal, closeModal, clearSessionFilters,
     openManualSessionModal, onManualProjectChange, closeAndOpenConfig,
     editProject, deleteProject, cancelClientModal, cancelProjectModal, suggestBudgetFromPrice, openLoginSetup, openVersionsModal,
     exportBackupJSON, logout, logoutAll, restoreVersion, openProjectDetailModal, editSession, deleteSession, startTimerForProject,
-    openManualSessionForProject, addStep, moveStep, deleteStep, deleteLink, openNotesForProject, setProjectFilter,
+    openManualSessionForProject, addStep, deleteStep, deleteLink, setProjectFilter,
     editClient, deleteClient, loadSite, toggleSiteTodo, deleteSiteTodo,
     // champs (change / input)
-    saveRdvNote, linkRdv, onTimerFieldChange, switchNotesTarget, renderProjects, renderClients, renderStats, renderSessions, saveMonthlyGoal,
+    linkRdv, saveBrief, renderProjects, renderClients, renderStats, renderSessions, saveMonthlyGoal,
     toggleBudgetInput, importBackupJSON, toggleStep, renameStep, setStepDate,
     // formulaires (submit)
-    saveManualSession, saveClient, saveProject, handleLoginSubmit, handleAuthSubmit, addLink, addSiteTodo
+    saveManualSession, saveClient, saveProject, handleLoginSubmit, handleAuthSubmit, addLink, addSiteTodo, addJournal, saveJournalEdit
 };
 
 function actionArgs(el) {
@@ -195,8 +206,6 @@ function setupActions() {
         e.preventDefault();
         runAction(el.dataset.action, actionArgs(el));
     });
-    // Garder la sélection dans l'éditeur quand on clique sur la barre d'outils
-    document.addEventListener('mousedown', (e) => { if (e.target.closest('[data-keep-focus]')) e.preventDefault(); });
     const onField = (attr) => (e) => {
         const el = e.target.closest(`[data-${attr}]`);
         if (!el) return;
@@ -215,7 +224,6 @@ function setupActions() {
 }
 
 function closeAndOpenConfig(modalId) { closeModal(modalId); openConfigModal(); }
-function openCurrentNotesProject() { if (currentNotesTarget !== 'general') openProjectDetailModal(currentNotesTarget); }
 
 function downloadBlob(content, filename, mime) {
     const blob = new Blob([content], { type: mime });
@@ -279,6 +287,7 @@ function fillStepSelect(prefix, pid, value) {
 function sumSecs(list) { return list.reduce((acc, s) => acc + (Number(s.durationSeconds) || 0), 0); }
 function projectSecs(pid) { return sumSecs(projectSessions(pid)); }
 function typeLabel(t) { return (PROJECT_TYPES[t] || PROJECT_TYPES.autre).label; }
+function typesLabel(p) { return p.types.map(typeLabel).join(' + '); }
 
 /* ---------------------------------------------------------------------
    DÉMARRAGE
@@ -288,12 +297,10 @@ document.addEventListener('DOMContentLoaded', () => {
     loadLocalData();
     fillStaticSelects();
     updateAllViews();
-    switchNotesTarget(currentNotesTarget, { silent: true });
-    restoreTimerUI();
+    refreshTimerDisplay();
     routeHash();
     setInterval(refreshTimerDisplay, 1000);
-
-    setupEditor();
+    setupStepDrag();
     // Ancienne clé Gemini : on l'efface de cet appareil
     lsDel('phant_gemini_key'); lsDel('phant_gemini_model');
     setupKeyboard();
@@ -346,8 +353,8 @@ function loadLocalData() {
 }
 
 function fillStaticSelects() {
-    document.getElementById('project-type').innerHTML = Object.entries(PROJECT_TYPES)
-        .map(([k, t]) => `<option value="${k}">${escapeHtml(t.label)}</option>`).join('');
+    document.getElementById('project-types').innerHTML = Object.entries(PROJECT_TYPES)
+        .map(([k, t]) => `<label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="ptype" value="${k}" class="check"> ${escapeHtml(t.label)}</label>`).join('');
     document.getElementById('project-status').innerHTML = STATUSES
         .map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
 }
@@ -450,7 +457,6 @@ async function syncFromGitHub() {
             lsDel(LS.dirty);
             lsSet(LS.lastSynced, appData.updatedAt || '');
             updateAllViews();
-            switchNotesTarget(currentNotesTarget, { silent: true });
             updateSyncBadge('success', 'Synchronisé');
         }
     } catch (err) {
@@ -569,7 +575,6 @@ async function restoreVersion(sha, label) {
         const data = normalizeData(safeParse(await readFileJson(json, sha), null));
         appData = data;
         commitChange({ delay: 0 });
-        switchNotesTarget(currentNotesTarget, { silent: true });
         closeModal('versions-modal');
         closeModal('config-modal');
         alert('Version restaurée ✓');
@@ -773,7 +778,6 @@ function importBackupJSON(e) {
         if (!confirm('Remplacer TOUTES les données actuelles par celles de cette sauvegarde ?')) return;
         appData = normalizeData(parsed);
         commitChange({ delay: 0 });
-        switchNotesTarget(currentNotesTarget, { silent: true });
         closeModal('config-modal');
     };
     reader.readAsText(file);
@@ -788,7 +792,7 @@ function exportDataCSV() {
         const hours = (Number(s.durationSeconds) || 0) / 3600;
         const rate = isReal(p) ? (Number(p.hourlyRate) || 0) : 0;
         rows.push([
-            formatDateFr(s.date), p ? p.name + (p.fictif ? ' (entraînement)' : '') : 'Projet supprimé', p ? typeLabel(p.type) : '', c ? clientName(c) : '', s.category, (sessionStep(s) || {}).label || '',
+            formatDateFr(s.date), p ? p.name + (p.fictif ? ' (entraînement)' : '') : 'Projet supprimé', p ? typesLabel(p) : '', c ? clientName(c) : '', s.category, (sessionStep(s) || {}).label || '',
             hours.toFixed(2).replace('.', ','), String(rate).replace('.', ','),
             (hours * rate).toFixed(2).replace('.', ','), s.notes || ''
         ]);
@@ -869,33 +873,6 @@ function rdvLinkHtml(r) {
     </div>`;
 }
 
-function rdvCardHtml(r, p) {
-    const id = escapeHtml(r.id), step = currentStep(p), note = appData.rdvNotes[r.id] || '';
-    const docs = (r.docs || []).map(d => { const u = safeUrl(d.u); return u ? `<a href="${escapeHtml(u)}" target="_blank" rel="noopener noreferrer" class="underline font-semibold">${escapeHtml(d.n || 'Document')}</a>` : ''; }).filter(Boolean).join(' · ');
-    return `
-        <div id="rdv-${id}" class="grid gap-2 py-3 border-t border-dashed border-[#150C1B]/40 first:border-t-0">
-            <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                <strong>${escapeHtml(r.t)}</strong>
-                <span class="muted text-sm">${escapeHtml(formatDateShort(r.s.slice(0, 10)))} · ${escapeHtml(rdvTime(r))}${r.loc ? ' · ' + escapeHtml(r.loc) : ''}</span>
-                <button type="button" data-action="copyRdvLink" data-id="${id}" class="link text-sm ml-auto">Copier le lien</button>
-            </div>
-            ${step ? `<p class="m-0 text-sm muted">Étape en cours : ${escapeHtml(step.label)}</p>` : ''}
-            ${r.d ? `<p class="m-0 text-sm whitespace-pre-line line-clamp-6">${escapeHtml(r.d)}</p>` : ''}
-            ${docs ? `<p class="m-0 text-sm">${docs}</p>` : ''}
-            <textarea data-change="saveRdvNote" data-id="${id}" rows="4" placeholder="Notes de réunion…" aria-label="Notes de réunion : ${escapeHtml(r.t)}" class="field">${escapeHtml(note)}</textarea>
-        </div>`;
-}
-
-function rdvSectionHtml(p) {
-    const mine = rdvList.filter(r => rdvProjectId(r) === p.id).sort((a, b) => b.s.localeCompare(a.s));
-    if (!mine.length) return '';
-    return `<section class="sheet-section"><h4 class="sheet-section-title">Rendez-vous <span class="muted">· ${mine.length}</span></h4><div>${mine.map(r => rdvCardHtml(r, p)).join('')}</div></section>`;
-}
-
-function saveRdvNote(id, value) {
-    if (value.trim()) appData.rdvNotes[id] = value; else delete appData.rdvNotes[id];
-    commitChange({ rerender: false });
-}
 function linkRdv(id, projectId) {
     if (!projectId) return;
     appData.rdvLinks[id] = projectId;
@@ -987,7 +964,7 @@ function setupKeyboard() {
 }
 
 // Onglets : l'adresse garde l'onglet ouvert (#projets…), pour le rechargement et le bouton Retour
-const TAB_SLUGS = { dashboard: '', timer: 'chrono', projects: 'projets', planning: 'planning', clients: 'clients', stats: 'stats', site: 'site', gabarits: 'gabarits' };
+const TAB_SLUGS = { dashboard: '', projects: 'projets', planning: 'planning', clients: 'clients', stats: 'stats', site: 'site', gabarits: 'gabarits' };
 function tabFromHash() {
     const slug = decodeURIComponent(location.hash.replace(/^#/, ''));
     return Object.keys(TAB_SLUGS).find(k => TAB_SLUGS[k] === slug) || 'dashboard';
@@ -1035,25 +1012,18 @@ function projectOptionsHtml() {
 
 function populateSelects() {
     const options = projectOptionsHtml();
-    ['timer-project-select', 'quick-project-select', 'manual-project-id'].forEach(selId => {
+    ['quick-project-select', 'manual-project-id'].forEach(selId => {
         const el = document.getElementById(selId);
         if (!el) return;
         const currentVal = el.value;
         el.innerHTML = '<option value="">-- Sélectionner un projet --</option>' + options;
         el.value = getProject(currentVal) ? currentVal : '';
     });
-    fillStepSelect('timer', document.getElementById('timer-project-select').value, timerState.stepId);
 
     const filterSel = document.getElementById('sessions-filter-project');
     const fVal = filterSel.value;
     filterSel.innerHTML = '<option value="">Tous les projets</option>' + options;
     filterSel.value = getProject(fVal) ? fVal : '';
-
-    const notesSel = document.getElementById('notes-target');
-    notesSel.innerHTML = '<option value="general">Notes générales</option>' + sortedProjects().map(p =>
-        `<option value="${escapeHtml(p.id)}">Projet · ${escapeHtml(p.name)} — ${escapeHtml(clientName(getClient(p.clientId)))}</option>`).join('');
-    if (currentNotesTarget !== 'general' && !getProject(currentNotesTarget)) switchNotesTarget('general', { silent: true });
-    notesSel.value = currentNotesTarget;
 
     const clientSelect = document.getElementById('project-client-id');
     const currentClientVal = clientSelect.value;
@@ -1062,9 +1032,6 @@ function populateSelects() {
             `<option value="${escapeHtml(c.id)}">${escapeHtml(clientName(c))}${c.company ? ' (' + escapeHtml(c.company) + ')' : ''}</option>`
         ).join('');
     clientSelect.value = currentClientVal;
-
-    const timerSel = document.getElementById('timer-project-select');
-    if (timerState.projectId && getProject(timerState.projectId)) timerSel.value = timerState.projectId;
 }
 
 /* ---------------------------------------------------------------------
@@ -1446,7 +1413,7 @@ function renderStats() {
 }
 
 /* ---------------------------------------------------------------------
-   CHRONO
+   CHRONO (lancé depuis le tableau de bord ou la fiche projet ; la pastille de l'en-tête le suit partout)
    --------------------------------------------------------------------- */
 function loadTimerState() {
     const s = safeParse(lsGet(LS.timer), null) || {};
@@ -1467,40 +1434,15 @@ function timerElapsed() {
     return timerState.accumulated + running;
 }
 
-function restoreTimerUI() {
-    document.getElementById('timer-category').value = timerState.category;
-    document.getElementById('timer-notes').value = timerState.notes;
-    if (timerState.projectId && getProject(timerState.projectId)) document.getElementById('timer-project-select').value = timerState.projectId;
-    fillStepSelect('timer', document.getElementById('timer-project-select').value, timerState.stepId);
-    refreshTimerDisplay();
-}
-
-function onTimerFieldChange() {
-    const pid = document.getElementById('timer-project-select').value;
-    if (pid !== timerState.projectId) fillStepSelect('timer', pid, '');
-    timerState.projectId = pid;
-    timerState.stepId = document.getElementById('timer-step-id').value;
-    timerState.category = document.getElementById('timer-category').value;
-    timerState.notes = document.getElementById('timer-notes').value;
-    saveTimerState();
-}
-
 function refreshTimerDisplay() {
     const total = timerElapsed();
     const hrs = Math.floor(total / 3600).toString().padStart(2, '0');
     const mins = Math.floor((total % 3600) / 60).toString().padStart(2, '0');
     const secs = (total % 60).toString().padStart(2, '0');
     const txt = `${hrs}:${mins}:${secs}`;
-    document.getElementById('timer-display').innerText = txt;
 
     const running = !!timerState.startedAt;
     const started = total > 0 || running;
-    document.getElementById('btn-start-timer').disabled = running;
-    document.getElementById('btn-start-timer').innerText = (!running && started) ? 'Reprendre' : 'Lancer';
-    document.getElementById('btn-pause-timer').disabled = !running;
-    document.getElementById('btn-stop-timer').disabled = !started;
-    document.getElementById('btn-reset-timer').disabled = !started;
-    document.getElementById('timer-project-select').disabled = started;
     document.getElementById('timer-forgot-banner').classList.toggle('hidden', !(running && total > FORGOTTEN_TIMER_SECS));
 
     // Pastille de l'en-tête (h:mm, la mire tourne tant que le chrono tourne)
@@ -1518,14 +1460,13 @@ function refreshTimerDisplay() {
         const c = p ? getClient(p.clientId) : null;
         document.getElementById('dash-timer-display').innerText = txt;
         document.getElementById('dash-timer-project').innerText = p ? p.name : 'Projet supprimé';
-        document.getElementById('dash-timer-client').innerText = p ? [clientName(c), c && c.company, typeLabel(p.type)].filter(Boolean).join(' · ') : '';
+        document.getElementById('dash-timer-client').innerText = p ? [clientName(c), c && c.company, typesLabel(p)].filter(Boolean).join(' · ') : '';
         const pause = document.getElementById('dash-btn-pause');
         pause.querySelector('span').innerText = running ? 'Pause' : 'Reprendre';
         const slug = [
             running ? `Démarré à ${new Date(timerState.startedAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}` : 'En pause',
             timerState.category || 'Production',
-            p && (p.steps.find(st => st.id === timerState.stepId) || {}).label,
-            timerState.notes
+            p && (p.steps.find(st => st.id === timerState.stepId) || {}).label
         ].filter(Boolean);
         const slugEl = document.getElementById('dash-timer-slug');
         const slugHtml = slug.map(t => `<span>${escapeHtml(t)}</span>`).join('');
@@ -1537,16 +1478,26 @@ function refreshTimerDisplay() {
 
 function toggleTimerPause() { if (timerState.startedAt) pauseTimer(); else startTimer(); }
 
-function startTimer() {
-    const projId = document.getElementById('timer-project-select').value;
-    if (!projId) { alert('Veuillez sélectionner un projet.'); return; }
-    if (timerState.startedAt) return;
-    onTimerFieldChange();
+// Lance (ou reprend) le chrono. Étape = étape en cours du projet, modifiable à l'enregistrement.
+function startTimer(projId = timerState.projectId, { category } = {}) {
+    const p = getProject(projId);
+    if (!p) { alert('Choisis d\'abord un projet.'); return false; }
+    if (timerState.startedAt && timerState.projectId === projId) return true;
+    if (timerElapsed() > 0 && timerState.projectId !== projId) {
+        alert('Un chrono est déjà en cours sur un autre projet : enregistre-le ou annule-le d\'abord.');
+        return false;
+    }
+    if (!timerElapsed()) {
+        timerState.projectId = projId;
+        timerState.stepId = (currentStep(p) || {}).id || '';
+        timerState.category = category || 'Production';
+        timerState.notes = '';
+    }
     if (!timerState.sessionDate) timerState.sessionDate = todayLocal();
     timerState.startedAt = Date.now();
     saveTimerState();
     refreshTimerDisplay();
-    if (currentNotesTarget !== projId) switchNotesTarget(projId);
+    return true;
 }
 
 function pauseTimer() {
@@ -1558,7 +1509,7 @@ function pauseTimer() {
 }
 
 function fixForgottenTimer() {
-    const answer = prompt('Combien d\'heures avez-vous réellement travaillé sur cette session ? (ex : 2.5)');
+    const answer = prompt('Combien d\'heures as-tu réellement travaillé sur cette session ? (ex : 2.5)');
     if (answer === null) return;
     const h = parseFloat(String(answer).replace(',', '.'));
     if (!Number.isFinite(h) || h < 0) { alert('Nombre invalide.'); return; }
@@ -1569,29 +1520,28 @@ function fixForgottenTimer() {
     renderDashboard();
 }
 
+// Enregistre la session puis l'ouvre : étape, catégorie et note se règlent là (la note va dans le journal du projet)
 function stopTimer() {
     const secs = timerElapsed();
     if (secs <= 0) return;
-    const projId = timerState.projectId || document.getElementById('timer-project-select').value;
-    if (!getProject(projId)) {
-        alert('Le projet de ce chrono n\'existe plus. Choisissez-en un autre.');
-        document.getElementById('timer-project-select').disabled = false;
-        return;
-    }
+    const p = getProject(timerState.projectId);
+    if (!p) { alert('Le projet de ce chrono n\'existe plus : annule ce chrono.'); return; }
     if (secs < 60 && !confirm('Cette session dure moins d\'une minute. L\'enregistrer quand même ?')) return;
 
+    const id = uid('s_');
     appData.sessions.unshift({
-        id: uid('s_'),
-        projectId: projId,
+        id,
+        projectId: p.id,
         date: timerState.sessionDate || todayLocal(),
         durationSeconds: secs,
-        category: document.getElementById('timer-category').value.trim() || 'Production',
-        ...(document.getElementById('timer-step-id').value ? { stepId: document.getElementById('timer-step-id').value } : {}),
-        notes: document.getElementById('timer-notes').value.trim()
+        category: timerState.category || 'Production',
+        ...(p.steps.some(st => st.id === timerState.stepId) ? { stepId: timerState.stepId } : {}),
+        notes: timerState.notes || ''
     });
     commitChange();
     resetTimerState();
-    openSessionsModal();
+    openManualSessionModal(id);
+    document.getElementById('manual-session-modal-title').innerText = 'Session enregistrée : une note ?';
 }
 
 function discardTimer() {
@@ -1602,99 +1552,190 @@ function discardTimer() {
 function resetTimerState() {
     timerState = { projectId: timerState.projectId, stepId: '', category: 'Production', notes: '', startedAt: null, accumulated: 0, sessionDate: '' };
     saveTimerState();
-    document.getElementById('timer-step-id').value = '';
-    document.getElementById('timer-category').value = 'Production';
-    document.getElementById('timer-notes').value = '';
     refreshTimerDisplay();
     renderDashboard();
 }
 
 function quickStartTimer() {
     const projId = document.getElementById('quick-project-select').value;
-    if (timerElapsed() > 0) { alert('Un chrono est déjà en cours : enregistrez-le ou annulez-le avant d\'en lancer un autre.'); return; }
-    if (!projId) { alert('Choisissez d\'abord un projet dans la liste.'); return; }
-    document.getElementById('timer-project-select').value = projId;
-    startTimer();
+    if (!projId) { alert('Choisis d\'abord un projet dans la liste.'); return; }
+    startTimer(projId);
 }
 
 /* ---------------------------------------------------------------------
-   CARNETS DE NOTES (général + un par projet)
+   QUESTIONNAIRES : insérés dans le brief du projet (texte simple)
    --------------------------------------------------------------------- */
-function getNotesFor(target) {
-    if (target === 'general') return appData.notes || '';
-    const p = getProject(target);
-    return p ? (p.notes || '') : '';
-}
-
-function setNotesFor(target, html) {
-    if (target === 'general') appData.notes = html;
-    else { const p = getProject(target); if (p) p.notes = html; }
-}
-
-function switchNotesTarget(target, { silent = false } = {}) {
-    if (target !== 'general' && !getProject(target)) target = 'general';
-    currentNotesTarget = target;
-    lsSet(LS.notesTarget, target);
-    const sel = document.getElementById('notes-target');
-    if (sel) sel.value = target;
-    const editor = document.getElementById('rich-text-editor');
-    if (editor && !(silent && document.activeElement === editor)) editor.innerHTML = getNotesFor(target);
-    document.getElementById('notes-open-project').classList.toggle('hidden', target === 'general');
-    const status = document.getElementById('notes-save-status');
-    if (status && !silent) status.innerText = target === 'general' ? 'Carnet général · enregistrement automatique' : 'Carnet du projet · enregistrement automatique';
-}
-
-function openNotesForProject(pid) {
-    closeModal('project-detail-modal');
-    switchTab('timer');
-    switchNotesTarget(pid);
-    document.getElementById('rich-text-editor').focus();
-}
-
-function setupEditor() {
-    const editor = document.getElementById('rich-text-editor');
-    editor.addEventListener('input', onNotesChanged);
-    editor.addEventListener('paste', (e) => {
-        if (e.clipboardData && e.clipboardData.files && e.clipboardData.files.length) {
-            e.preventDefault();
-            alert('Les images ne peuvent pas être collées dans les notes (trop lourdes). Utilisez plutôt un lien dans la fiche projet.');
-        }
-    });
-}
-
-function onNotesChanged() {
-    const editor = document.getElementById('rich-text-editor');
-    setNotesFor(currentNotesTarget, editor.innerText.trim() ? editor.innerHTML : '');
-    const status = document.getElementById('notes-save-status');
-    if (status) status.innerText = 'Enregistré ✓ ' + new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-    commitChange({ rerender: false, delay: 3000 });
-}
-
-function formatText(command, value = null) {
-    document.getElementById('rich-text-editor').focus();
-    document.execCommand(command, false, value);
-    onNotesChanged();
-}
-
-function clearNotes() {
-    if (!confirm('Effacer tout le contenu de ce carnet ?')) return;
-    document.getElementById('rich-text-editor').innerHTML = '';
-    onNotesChanged();
-}
-
-function appendToEditor(html) {
-    const editor = document.getElementById('rich-text-editor');
-    editor.innerHTML += html;
-    onNotesChanged();
-}
-
 const QUESTIONNAIRES = {
-    mariage: `<h2>QUESTIONNAIRE MARIAGE — BRIEF CRÉATIF</h2><h3>1. La Vision & L'Univers du Mariage</h3><p><strong>Date et lieu :</strong> </p><p><strong>Thème ou ambiance (3 mots) :</strong> </p><p><strong>Palette de couleurs :</strong> </p><p><strong>Histoire du couple :</strong> </p><p><strong>Inspirations / Pinterest :</strong> </p><h3>2. Les Besoins en Papeterie</h3><p><strong>Avant le jour J :</strong> Save the date, Faire-part, RSVP...</p><p><strong>Le jour J :</strong> Livrets, plan de table, menus, signalétique...</p><p><strong>Après le jour J :</strong> Remerciements.</p><h3>3. Aspects Techniques & Logistiques</h3><p><strong>Quantités (foyers) & Marge :</strong> </p><p><strong>Textes & Bilinguisme :</strong> </p><p><strong>Formats, Papiers & Finitions :</strong> </p><h3>4. Calendrier & Budget</h3><p><strong>Planning d'envoi :</strong> </p><p><strong>Budget global :</strong> </p>`,
-    affiches: `<h2>BRIEF CRÉATIF — AFFICHE & ÉVÉNEMENTIEL</h2><h3>1. Objectif & Message Clé</h3><p><strong>Nom de l'événement / Produit :</strong> </p><p><strong>Message principal :</strong> </p><p><strong>Call To Action & Infos (Site, QR Code, Date, Lieu) :</strong> </p><h3>2. Ambiance & Direction Artistique</h3><p><strong>Style souhaité (Illustré, Photo, Typo, 2D/3D) :</strong> </p><p><strong>Palette de couleurs & Ton :</strong> </p><p><strong>Sponsors / Logos obligatoires :</strong> </p><h3>3. Formats & Technique</h3><p><strong>Dimensions Print (A3, A0, Abribus...) :</strong> </p><p><strong>Déclinaisons web (Post Insta, Story, Bannières) :</strong> </p><p><strong>Spécifications Imprimeur :</strong> </p><h3>4. Calendrier</h3><p><strong>Date validation BAT :</strong> </p><p><strong>Lancement campagne :</strong> </p>`,
-    logo: `<h2>BRIEF CRÉATIF — LOGO & IDENTITÉ VISUELLE</h2><h3>1. Entreprise & Valeurs</h3><p><strong>Nom & Activité :</strong> </p><p><strong>Cible / Audience :</strong> </p><p><strong>Valeurs (3 à 5 mots clés) :</strong> </p><h3>2. Orientations Graphiques</h3><p><strong>Style visuel (Minimaliste, Illustré, Emblème...) :</strong> </p><p><strong>Préférences couleurs & typographies :</strong> </p><p><strong>Concurrence & Inspirations :</strong> </p><h3>3. Livrables & Supports</h3><p><strong>Déclinaisons logo (Principal, Secondaire, Picto) :</strong> </p><p><strong>Charte Graphique / Guide d'usage :</strong> </p><p><strong>Supports de communication prévus :</strong> </p><h3>4. Planning & Droits</h3><p><strong>Deadline de livraison :</strong> </p><p><strong>Périmètre des droits d'auteur :</strong> </p>`
+    mariage: { label: 'Mariage', text: `QUESTIONNAIRE MARIAGE
+1. Vision et univers
+Date et lieu :
+Ambiance (3 mots) :
+Palette de couleurs :
+Histoire du couple :
+Inspirations / Pinterest :
+2. Papeterie
+Avant le jour J (save the date, faire-part, RSVP…) :
+Le jour J (livrets, plan de table, menus, signalétique…) :
+Après le jour J (remerciements) :
+3. Technique
+Quantités (foyers) et marge :
+Textes et langues :
+Formats, papiers, finitions :
+4. Calendrier et budget
+Planning d'envoi :
+Budget global :` },
+    affiche: { label: 'Affiche', text: `QUESTIONNAIRE AFFICHE
+1. Message
+Nom de l'événement / du produit :
+Message principal :
+Infos à afficher (date, lieu, site, QR code) :
+2. Direction artistique
+Style (illustré, photo, typo…) :
+Couleurs et ton :
+Logos obligatoires :
+3. Formats
+Formats print (A3, 40 × 60, A0…) :
+Déclinaisons web (post, story, bannière) :
+Imprimeur et contraintes :
+4. Calendrier
+Validation du BAT :
+Lancement :` },
+    logo: { label: 'Logo', text: `QUESTIONNAIRE LOGO
+1. L'entreprise
+Nom et activité :
+Clients visés :
+Valeurs (3 à 5 mots) :
+2. Graphisme
+Style (minimaliste, illustré, emblème…) :
+Couleurs et typos aimées / à éviter :
+Concurrents et inspirations :
+3. Livrables
+Déclinaisons (principal, secondaire, picto) :
+Charte graphique :
+Supports prévus :
+4. Planning
+Date de livraison :
+Usages prévus (droits d'utilisation inclus) :` }
 };
 
-function loadQuestionnaire(type) { if (QUESTIONNAIRES[type]) appendToEditor(QUESTIONNAIRES[type]); }
+function insertQuestionnaire(pid, key) {
+    const p = getProject(pid), q = QUESTIONNAIRES[key];
+    if (!p || !q) return;
+    p.description = [p.description, q.text].filter(Boolean).join('\n\n');
+    commitChange();
+    const el = document.getElementById('brief-' + pid);
+    if (el) el.focus({ preventScroll: true });
+}
+
+function saveBrief(pid, value) {
+    const p = getProject(pid);
+    if (!p) return;
+    p.description = value.trim();
+    commitChange({ skipDetail: true });
+}
+
+/* ---------------------------------------------------------------------
+   JOURNAL DU PROJET : notes libres (project.journal), notes de RDV (rdvNotes)
+   et notes de session, réunies dans une seule chronologie
+   --------------------------------------------------------------------- */
+function journalEntries(p) {
+    return [
+        ...p.journal.map(j => ({ kind: 'note', at: j.at || '', j })),
+        ...rdvList.filter(r => rdvProjectId(r) === p.id).map(r => ({ kind: 'rdv', at: r.s, r })),
+        ...projectSessions(p.id).filter(s => (s.notes || '').trim()).map(s => ({ kind: 'session', at: s.date || '', s }))
+    ].sort((a, b) => b.at.localeCompare(a.at));
+}
+
+function journalEditHtml(pid, key, text, placeholder) {
+    return `<form data-submit="saveJournalEdit" data-id="${escapeHtml(pid)}" data-arg="${escapeHtml(key)}" class="grid gap-2">
+        <textarea name="text" rows="${Math.min(16, Math.max(4, text.split('\n').length + 1))}" class="field" placeholder="${escapeHtml(placeholder)}" aria-label="${escapeHtml(placeholder)}">${escapeHtml(text)}</textarea>
+        <span class="flex gap-2"><button type="submit" class="btn btn-sm btn-primary">Enregistrer</button><button type="button" data-action="cancelJournalEdit" class="btn btn-sm">Annuler</button></span>
+    </form>`;
+}
+
+function journalEntryHtml(p, e) {
+    const pid = escapeHtml(p.id);
+    if (e.kind === 'note') {
+        const key = 'note:' + e.j.id;
+        return `<div class="journal-entry">
+            <div class="journal-head"><span class="journal-kind">Note</span><span class="muted">${e.at ? escapeHtml(formatDateShort(e.at.slice(0, 10))) : 'Ancien carnet'}</span>
+                ${editingJournal === key ? '' : `<span class="ml-auto flex gap-3"><button type="button" data-action="editJournal" data-id="${escapeHtml(key)}" class="link">Modifier</button><button type="button" data-action="deleteJournal" data-id="${pid}" data-arg="${escapeHtml(e.j.id)}" class="link link-danger">Supprimer</button></span>`}</div>
+            ${editingJournal === key ? journalEditHtml(p.id, key, e.j.text, 'Note') : `<p class="m-0 whitespace-pre-line">${escapeHtml(e.j.text)}</p>`}
+        </div>`;
+    }
+    if (e.kind === 'rdv') {
+        const r = e.r, key = 'rdv:' + r.id, note = appData.rdvNotes[r.id] || '';
+        const docs = (r.docs || []).map(d => { const u = safeUrl(d.u); return u ? `<a href="${escapeHtml(u)}" target="_blank" rel="noopener noreferrer" class="underline font-semibold">${escapeHtml(d.n || 'Document')}</a>` : ''; }).filter(Boolean).join(' · ');
+        return `<div class="journal-entry" id="rdv-${escapeHtml(r.id)}">
+            <div class="journal-head"><span class="journal-kind journal-rdv">RDV</span><strong>${escapeHtml(r.t)}</strong>
+                <span class="muted">${escapeHtml(formatDateShort(r.s.slice(0, 10)))} · ${escapeHtml(rdvTime(r))}${r.loc ? ' · ' + escapeHtml(r.loc) : ''}</span>
+                <span class="ml-auto flex gap-3"><button type="button" data-action="copyRdvLink" data-id="${escapeHtml(r.id)}" class="link">Copier le lien</button></span></div>
+            ${r.d ? `<p class="m-0 text-sm muted whitespace-pre-line line-clamp-6">${escapeHtml(r.d)}</p>` : ''}
+            ${docs ? `<p class="m-0 text-sm">${docs}</p>` : ''}
+            ${editingJournal === key ? journalEditHtml(p.id, key, note, 'Notes de réunion')
+                : note ? `<p class="m-0 whitespace-pre-line">${escapeHtml(note)}</p><button type="button" data-action="editJournal" data-id="${escapeHtml(key)}" class="link justify-self-start">Modifier la note</button>`
+                : `<span class="flex flex-wrap gap-2"><button type="button" data-action="startRdv" data-id="${escapeHtml(r.id)}" class="btn btn-sm btn-primary"><i data-lucide="play" aria-hidden="true"></i> Démarrer le RDV</button><button type="button" data-action="editJournal" data-id="${escapeHtml(key)}" class="btn btn-sm">Écrire la note</button></span>`}
+        </div>`;
+    }
+    const s = e.s;
+    return `<div class="journal-entry">
+        <div class="journal-head"><span class="journal-kind journal-session">Session</span><span class="muted">${escapeHtml(formatDateShort(s.date))} · ${formatHours(Number(s.durationSeconds) || 0)}${sessionKind(s) ? ' · ' + escapeHtml(sessionKind(s)) : ''}</span>
+            <span class="ml-auto"><button type="button" data-action="editSession" data-id="${escapeHtml(s.id)}" class="link">Modifier</button></span></div>
+        <p class="m-0 whitespace-pre-line">${escapeHtml(s.notes)}</p>
+    </div>`;
+}
+
+function journalHtml(p) {
+    const list = journalEntries(p);
+    return `<section class="sheet-section">
+        <h4 class="sheet-section-title">Journal ${list.length ? `<span class="muted">· ${list.length}</span>` : ''}</h4>
+        <form data-submit="addJournal" data-id="${escapeHtml(p.id)}" class="grid gap-2">
+            <textarea name="text" rows="2" class="field" placeholder="Une décision, un appel, une idée…" aria-label="Nouvelle note du journal"></textarea>
+            <button type="submit" class="btn btn-sm justify-self-start"><i data-lucide="plus" aria-hidden="true"></i> Ajouter au journal</button>
+        </form>
+        <div class="journal">${list.map(e => journalEntryHtml(p, e)).join('') || '<p class="hint m-0">Les notes de RDV, de séance et tes notes libres arriveront ici, de la plus récente à la plus ancienne.</p>'}</div>
+    </section>`;
+}
+
+function addJournal(e, pid) {
+    e.preventDefault();
+    const p = getProject(pid), text = e.target.text.value.trim();
+    if (!p || !text) return;
+    p.journal.push({ id: uid('j_'), at: new Date().toISOString(), text });
+    commitChange();
+}
+function editJournal(key) { editingJournal = key; refreshProjectDetailIfOpen(); document.querySelector('#project-detail-modal form[data-submit="saveJournalEdit"] textarea')?.focus(); }
+function cancelJournalEdit() { editingJournal = ''; refreshProjectDetailIfOpen(); }
+function saveJournalEdit(e, pid, key) {
+    e.preventDefault();
+    const text = e.target.text.value.trim();
+    const [kind, id] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)];
+    if (kind === 'rdv') { if (text) appData.rdvNotes[id] = text; else delete appData.rdvNotes[id]; }
+    else {
+        const j = (getProject(pid) || { journal: [] }).journal.find(x => x.id === id);
+        if (!j) return;
+        if (!text) { alert('Note vide : utilise plutôt « Supprimer ».'); return; }
+        j.text = text;
+    }
+    editingJournal = '';
+    commitChange();
+}
+function deleteJournal(pid, jid) {
+    const p = getProject(pid);
+    if (!p || !confirm('Supprimer cette note du journal ?')) return;
+    p.journal = p.journal.filter(j => j.id !== jid);
+    commitChange();
+}
+
+// Mode RDV : chrono lancé (catégorie « Rendez-vous client »), fiche ouverte, note du RDV prête à écrire
+function startRdv(id) {
+    const r = rdvList.find(x => x.id === id);
+    const pid = r && rdvProjectId(r);
+    if (!pid) { alert('Rattache d\'abord ce rendez-vous à un projet.'); return; }
+    if (!startTimer(pid, { category: 'Rendez-vous client' })) return;
+    editingJournal = 'rdv:' + id;
+    openRdv(id);
+}
 
 /* ---------------------------------------------------------------------
    HISTORIQUE DES SESSIONS
@@ -1833,25 +1874,7 @@ function renderProjectDetail(projectId) {
     document.getElementById('modal-project-title').innerText = p.name;
     document.getElementById('detail-edit-btn').dataset.id = p.id;
 
-    const notesText = (() => { const d = document.createElement('div'); d.innerHTML = p.notes || ''; return d.innerText.trim(); })();
-
-    const stepsHtml = p.steps.length ? p.steps.map((s, i) => {
-        const sid = escapeHtml(s.id);
-        const late = !s.done && s.date && s.date < todayLocal();
-        const stepSecs = sumSecs(projSessions.filter(x => x.stepId === s.id));
-        return `
-            <div class="flex flex-wrap sm:flex-nowrap items-center gap-2 py-2 border-t border-dashed border-[#150C1B]/40 first:border-t-0">
-                <input type="checkbox" ${s.done ? 'checked' : ''} data-change="toggleStep" data-id="${pid}" data-arg="${sid}" class="check" aria-label="Étape faite : ${escapeHtml(s.label)}">
-                <input type="text" value="${escapeHtml(s.label)}" data-change="renameStep" data-id="${pid}" data-arg="${sid}" aria-label="Nom de l'étape" class="field flex-1 min-w-[140px] min-h-[40px] py-1 bg-transparent border-transparent hover:border-[#150C1B]/40 ${s.done ? 'line-through text-[#4D3C58]' : 'font-semibold'}">
-                ${stepSecs ? `<span class="t-num muted text-sm whitespace-nowrap" title="Temps passé sur cette étape">${formatHours(stepSecs)}</span>` : ''}
-                <input type="date" value="${escapeHtml(s.date || '')}" data-change="setStepDate" data-id="${pid}" data-arg="${sid}" aria-label="Date de l'étape" class="field field-inline min-h-[40px] py-1 text-[15px] ${late ? 'border-[#A12950] text-[#A12950]' : ''}">
-                <span class="flex gap-1">
-                    <button type="button" data-action="moveStep" data-id="${pid}" data-arg="${sid}" data-arg2="-1" class="btn btn-icon btn-ghost btn-sm" ${i === 0 ? 'disabled' : ''} aria-label="Monter l'étape"><i data-lucide="arrow-up" aria-hidden="true"></i></button>
-                    <button type="button" data-action="moveStep" data-id="${pid}" data-arg="${sid}" data-arg2="1" class="btn btn-icon btn-ghost btn-sm" ${i === p.steps.length - 1 ? 'disabled' : ''} aria-label="Descendre l'étape"><i data-lucide="arrow-down" aria-hidden="true"></i></button>
-                    <button type="button" data-action="deleteStep" data-id="${pid}" data-arg="${sid}" class="btn btn-icon btn-ghost btn-sm btn-danger" aria-label="Supprimer l'étape"><i data-lucide="trash-2" aria-hidden="true"></i></button>
-                </span>
-            </div>`;
-    }).join('') : '<p class="hint m-0">Aucune étape.</p>';
+    const stepsHtml = stepsListHtml(p, projSessions);
 
     const linksHtml = p.links.length ? p.links.map(l => {
         const url = safeUrl(l.url);
@@ -1864,13 +1887,12 @@ function renderProjectDetail(projectId) {
     }).join('') : '<p class="hint m-0">Aucun lien (Drive, WeTransfer, Canva, Pinterest…).</p>';
 
     const sessionRows = projSessions.length === 0
-        ? `<tr><td colspan="5" class="empty">Aucune session enregistrée pour ce projet.</td></tr>`
+        ? `<tr><td colspan="4" class="empty">Aucune session enregistrée pour ce projet.</td></tr>`
         : projSessions.map(s => `
             <tr>
                 <td class="whitespace-nowrap font-semibold">${escapeHtml(formatDateFr(s.date))}</td>
                 <td class="t-num text-right">${formatHours(Number(s.durationSeconds) || 0)}</td>
                 <td class="t-wide muted">${escapeHtml(sessionKind(s))}</td>
-                <td class="t-wide">${escapeHtml(s.notes || '')}</td>
                 <td class="t-actions text-right whitespace-nowrap">
                     <button type="button" data-action="editSession" data-id="${escapeHtml(s.id)}" class="link">Éditer</button>
                     <button type="button" data-action="deleteSession" data-id="${escapeHtml(s.id)}" class="link link-danger ml-3">Supprimer</button>
@@ -1879,13 +1901,12 @@ function renderProjectDetail(projectId) {
 
     const budgetCls = pct === null ? '' : pct > 100 ? 'over' : pct >= 80 ? 'warn' : '';
     document.getElementById('modal-project-content').innerHTML = `
-        <div class="flex flex-wrap items-center gap-x-4 gap-y-2">${statusBadge(p.status)}${fictifTag(p)} <span class="muted text-sm font-semibold">${escapeHtml(typeLabel(p.type))}</span> ${p.deadline ? deadlineBadge(p) : ''}</div>
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-2">${statusBadge(p.status)}${fictifTag(p)} <span class="muted text-sm font-semibold">${escapeHtml(typesLabel(p))}</span> ${p.deadline ? deadlineBadge(p) : ''}</div>
 
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div class="panel pb grid gap-2 content-start text-[15px] bg-[#F7F1E9]">
                 <p class="m-0"><span class="label inline">Client</span><br>${client ? escapeHtml(clientName(client)) + (client.company ? ' · ' + escapeHtml(client.company) : '') : 'Inconnu'}</p>
                 ${client && (client.email || client.phone) ? `<p class="m-0 text-sm">${client.email ? `<a class="underline" href="mailto:${escapeHtml(client.email)}">${escapeHtml(client.email)}</a>` : ''}${client.email && client.phone ? ' · ' : ''}${client.phone ? `<a class="underline" href="tel:${escapeHtml(client.phone.replace(/\s/g, ''))}">${escapeHtml(client.phone)}</a>${whatsappHtml(client, p.name)}` : ''}</p>` : ''}
-                <p class="m-0 whitespace-pre-line"><span class="label inline">Description</span><br>${escapeHtml(p.description || 'Aucune')}</p>
                 ${invoice ? `<a href="${escapeHtml(invoice)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm justify-self-start"><i data-lucide="receipt" aria-hidden="true"></i> Ouvrir le devis / la facture</a>` : ''}
             </div>
             <div class="panel pb grid gap-3 content-start text-[15px] bg-[#F7F1E9]">
@@ -1903,19 +1924,17 @@ function renderProjectDetail(projectId) {
             </div>
         </div>
 
+        ${briefHtml(p)}
+
         <section class="sheet-section">
-            <div class="flex items-center justify-between gap-2">
-                <h4 class="sheet-section-title">Étapes ${total ? `<span class="muted">· ${done}/${total}</span>` : ''}</h4>
-                <button type="button" data-action="addStep" data-id="${pid}" class="btn btn-sm"><i data-lucide="plus" aria-hidden="true"></i> Étape</button>
-            </div>
+            <h4 class="sheet-section-title">Étapes ${total ? `<span class="muted">· ${done}/${total}</span>` : ''}</h4>
             ${total ? `<div class="bar"><div class="fill" data-pct="${Math.round((done / total) * 100)}"></div></div>` : ''}
-            <div>${stepsHtml}</div>
+            ${stepsHtml}
         </section>
 
-        ${rdvSectionHtml(p)}
+        ${journalHtml(p)}
 
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <section class="sheet-section content-start">
+        <section class="sheet-section content-start">
                 <h4 class="sheet-section-title">Liens & fichiers</h4>
                 <div>${linksHtml}</div>
                 <form data-submit="addLink" data-id="${pid}" class="flex flex-wrap gap-2">
@@ -1923,21 +1942,13 @@ function renderProjectDetail(projectId) {
                     <input type="url" name="url" required placeholder="https://…" aria-label="Adresse du lien" class="field flex-1 min-w-[160px]">
                     <button type="submit" class="btn">Ajouter</button>
                 </form>
-            </section>
-            <section class="sheet-section content-start">
-                <div class="flex items-center justify-between gap-2">
-                    <h4 class="sheet-section-title">Carnet de notes</h4>
-                    <button type="button" data-action="openNotesForProject" data-id="${pid}" class="btn btn-sm">Ouvrir</button>
-                </div>
-                <p class="m-0 text-sm whitespace-pre-line line-clamp-6 ${notesText ? '' : 'hint'}">${notesText ? escapeHtml(notesText.slice(0, 500)) : 'Carnet vide. Brief, questionnaire, comptes-rendus…'}</p>
-            </section>
-        </div>
+        </section>
 
         <section class="sheet-section">
             <h4 class="sheet-section-title">Sessions de travail</h4>
             <div class="table-wrap">
                 <table class="table table-stack">
-                    <thead><tr><th>Date</th><th>Durée</th><th>Catégorie · étape</th><th>Notes</th><th class="text-right">Actions</th></tr></thead>
+                    <thead><tr><th>Date</th><th>Durée</th><th>Catégorie · étape</th><th class="text-right">Actions</th></tr></thead>
                     <tbody>${sessionRows}</tbody>
                 </table>
             </div>
@@ -1949,11 +1960,46 @@ function renderProjectDetail(projectId) {
     refreshIcons();
 }
 
-function startTimerForProject(pid) {
-    closeModal('project-detail-modal');
-    switchTab('dashboard');
-    document.getElementById('quick-project-select').value = pid;
-    quickStartTimer();
+function startTimerForProject(pid) { startTimer(pid); }
+
+function briefHtml(p) {
+    const pid = escapeHtml(p.id), text = p.description || '';
+    const qs = p.types.filter(t => QUESTIONNAIRES[t] && !text.includes(QUESTIONNAIRES[t].text.split('\n')[0]));
+    return `<section class="sheet-section">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <h4 class="sheet-section-title"><label for="brief-${pid}">Brief</label></h4>
+            <span class="flex flex-wrap gap-2">${qs.map(t => `<button type="button" data-action="insertQuestionnaire" data-id="${pid}" data-arg="${t}" class="btn btn-sm"><i data-lucide="list-checks" aria-hidden="true"></i> Questionnaire ${escapeHtml(QUESTIONNAIRES[t].label)}</button>`).join('')}</span>
+        </div>
+        <textarea id="brief-${pid}" data-change="saveBrief" data-id="${pid}" rows="${Math.min(24, Math.max(4, text.split('\n').reduce((n, l) => n + Math.ceil((l.length || 1) / 55), 1)))}" class="field" placeholder="Ce que veut le client, ses contraintes, ses réponses au questionnaire…">${escapeHtml(text)}</textarea>
+    </section>`;
+}
+
+// Type d'une étape : celui qu'elle porte s'il est encore coché, sinon le premier type du projet
+function stepType(p, s) { return p.types.includes(s.type) ? s.type : p.types[0]; }
+
+function stepsListHtml(p, projSessions) {
+    const pid = escapeHtml(p.id);
+    const grouped = p.types.length > 1;
+    const rows = p.types.map(t => {
+        const steps = p.steps.filter(s => stepType(p, s) === t);
+        return `${grouped ? `<div class="step-group" data-step-group="${t}">${escapeHtml(typeLabel(t))}</div>` : ''}
+            ${steps.map(s => {
+                const sid = escapeHtml(s.id);
+                const late = !s.done && s.date && s.date < todayLocal();
+                const stepSecs = sumSecs(projSessions.filter(x => x.stepId === s.id));
+                return `
+                <div class="step-tile" data-step-row="${sid}">
+                    <button type="button" class="drag-handle" data-drag-step data-id="${pid}" data-arg="${sid}" aria-label="Déplacer l'étape ${escapeHtml(s.label)} (flèches haut et bas)"><i data-lucide="grip-vertical" aria-hidden="true"></i></button>
+                    <input type="checkbox" ${s.done ? 'checked' : ''} data-change="toggleStep" data-id="${pid}" data-arg="${sid}" class="check" aria-label="Étape faite : ${escapeHtml(s.label)}">
+                    <input type="text" value="${escapeHtml(s.label)}" data-change="renameStep" data-id="${pid}" data-arg="${sid}" aria-label="Nom de l'étape" class="field flex-1 min-w-[140px] min-h-[40px] py-1 bg-transparent border-transparent hover:border-[#150C1B]/40 ${s.done ? 'line-through text-[#4D3C58]' : 'font-semibold'}">
+                    ${stepSecs ? `<span class="t-num muted text-sm whitespace-nowrap" title="Temps passé sur cette étape">${formatHours(stepSecs)}</span>` : ''}
+                    <input type="date" value="${escapeHtml(s.date || '')}" data-change="setStepDate" data-id="${pid}" data-arg="${sid}" aria-label="Date de l'étape" class="field field-inline min-h-[40px] py-1 text-[15px] ${late ? 'border-[#A12950] text-[#A12950]' : ''}">
+                    <button type="button" data-action="deleteStep" data-id="${pid}" data-arg="${sid}" class="btn btn-icon btn-ghost btn-sm btn-danger" aria-label="Supprimer l'étape"><i data-lucide="trash-2" aria-hidden="true"></i></button>
+                </div>`;
+            }).join('')}
+            <button type="button" data-action="addStep" data-id="${pid}" data-arg="${t}" class="link justify-self-start step-add"><i data-lucide="plus" aria-hidden="true"></i> Étape${grouped ? ' ' + escapeHtml(typeLabel(t)) : ''}</button>`;
+    }).join('');
+    return `<div class="steps" data-steps="${pid}">${rows}</div>`;
 }
 
 function openManualSessionForProject(projectId) {
@@ -1974,19 +2020,84 @@ function deleteStep(pid, sid) {
     appData.sessions.forEach(x => { if (x.stepId === sid) delete x.stepId; });
     commitChange();
 }
-function moveStep(pid, sid, dir) {
+// Réordonne d'après la liste affichée : une étape lâchée sous un autre type prend ce type
+function reorderStepsFromDom(pid, list) {
     const p = getProject(pid);
-    const i = p.steps.findIndex(x => x.id === sid);
-    const j = i + Number(dir);
-    if (i < 0 || j < 0 || j >= p.steps.length) return;
-    [p.steps[i], p.steps[j]] = [p.steps[j], p.steps[i]];
+    if (!p) return;
+    let type = p.types[0];
+    const order = [];
+    list.querySelectorAll('[data-step-group], [data-step-row]').forEach(el => {
+        if (el.dataset.stepGroup) { type = el.dataset.stepGroup; return; }
+        const st = p.steps.find(x => x.id === el.dataset.stepRow);
+        if (st) { st.type = type; order.push(st); }
+    });
+    if (order.length !== p.steps.length) return;
+    p.steps = order;
     commitChange();
 }
-function addStep(pid) {
-    const label = prompt('Nom de la nouvelle étape :');
-    if (!label || !label.trim()) return;
-    getProject(pid).steps.push({ id: uid('st_'), label: label.trim(), date: '', done: false });
+
+function moveStepBy(pid, sid, dir) {
+    const p = getProject(pid), s0 = p && p.steps.find(x => x.id === sid);
+    if (!s0) return;
+    const same = p.steps.filter(x => stepType(p, x) === stepType(p, s0));
+    const other = same[same.indexOf(s0) + dir];
+    if (!other) return;
+    const i = p.steps.indexOf(s0), j = p.steps.indexOf(other);
+    [p.steps[i], p.steps[j]] = [p.steps[j], p.steps[i]];
     commitChange();
+    document.querySelector(`[data-drag-step][data-arg="${CSS.escape(sid)}"]`)?.focus();
+}
+
+// Glisser-déposer à la souris comme au doigt (pointer events) ; au clavier : flèches haut / bas sur la poignée
+function setupStepDrag() {
+    document.addEventListener('keydown', (e) => {
+        const h = e.target.closest && e.target.closest('[data-drag-step]');
+        if (!h || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+        e.preventDefault();
+        moveStepBy(h.dataset.id, h.dataset.arg, e.key === 'ArrowUp' ? -1 : 1);
+    });
+    document.addEventListener('pointerdown', (e) => {
+        const h = e.target.closest('[data-drag-step]');
+        if (!h || e.button > 0) return;
+        const row = h.closest('[data-step-row]'), list = row.parentElement;
+        e.preventDefault();
+        row.classList.add('is-dragging');
+        let moved = false;
+        const onMove = (ev) => {
+            const over = [...list.querySelectorAll('[data-step-row], [data-step-group]')].find(el => {
+                const b = el.getBoundingClientRect();
+                return el !== row && ev.clientY >= b.top && ev.clientY <= b.bottom;
+            });
+            if (!over) return;
+            const b = over.getBoundingClientRect();
+            const before = over.dataset.stepGroup ? false : ev.clientY < b.top + b.height / 2;
+            const ref = before ? over : over.nextElementSibling;
+            if (ref !== row && ref !== row.nextElementSibling) { list.insertBefore(row, ref); moved = true; }
+        };
+        // Écoute sur le document : déplacer la tuile dans la liste ferait perdre la capture du pointeur
+        const onUp = () => {
+            document.removeEventListener('pointermove', onMove);
+            document.removeEventListener('pointerup', onUp);
+            document.removeEventListener('pointercancel', onUp);
+            row.classList.remove('is-dragging');
+            if (moved) reorderStepsFromDom(h.dataset.id, list);
+        };
+        document.addEventListener('pointermove', onMove);
+        document.addEventListener('pointerup', onUp);
+        document.addEventListener('pointercancel', onUp);
+    });
+}
+
+function addStep(pid, type) {
+    const p = getProject(pid);
+    if (!p) return;
+    const t = p.types.includes(type) ? type : p.types[0];
+    const st = { id: uid('st_'), label: 'Nouvelle étape', date: '', done: false, type: t };
+    const last = p.steps.map(x => stepType(p, x)).lastIndexOf(t);
+    p.steps.splice(last + 1, 0, st);
+    commitChange();
+    const input = document.querySelector(`[data-step-row="${CSS.escape(st.id)}"] input[type=text]`);
+    if (input) { input.focus(); input.select(); }
 }
 
 // Liens
@@ -2028,7 +2139,7 @@ function renderProjects() {
         if (!['actifs', 'tous', 'fictif'].includes(projectStatusFilter) && p.status !== projectStatusFilter) return false;
         if (!q) return true;
         const c = getClient(p.clientId);
-        return [p.name, p.description, clientName(c), c && c.company, typeLabel(p.type)].join(' ').toLowerCase().includes(q);
+        return [p.name, p.description, clientName(c), c && c.company, typesLabel(p)].join(' ').toLowerCase().includes(q);
     });
 
     const grid = document.getElementById('projects-grid');
@@ -2057,7 +2168,7 @@ function renderProjects() {
                         <span class="card-title">${escapeHtml(p.name)}</span>
                         <span class="num text-[22px] leading-none whitespace-nowrap">${formatHours(secs)}</span>
                     </span>
-                    <span class="card-meta">${escapeHtml(clientName(getClient(p.clientId)))} · ${escapeHtml(typeLabel(p.type))}</span>
+                    <span class="card-meta">${escapeHtml(clientName(getClient(p.clientId)))} · ${escapeHtml(typesLabel(p))}</span>
                     <span class="flex flex-wrap items-center gap-x-4 gap-y-1">${statusBadge(p.status)}${fictifTag(p)}${deadlineBadge(p)}</span>
                     <span class="pc-only grid gap-2">
                         ${p.description ? `<span class="text-sm line-clamp-2">${escapeHtml(p.description)}</span>` : ''}
@@ -2095,7 +2206,7 @@ function openProjectModal(id = null) {
         document.getElementById('project-id').value = p.id;
         document.getElementById('project-name').value = p.name;
         document.getElementById('project-client-id').value = p.clientId;
-        document.getElementById('project-type').value = p.type;
+        setFormTypes(p.types);
         document.getElementById('project-has-budget').checked = !!p.hasBudget;
         document.getElementById('project-hour-budget').value = p.hourBudget || 10;
         document.getElementById('project-hourly-rate').value = p.hourlyRate ?? DEFAULT_RATE;
@@ -2112,7 +2223,7 @@ function openProjectModal(id = null) {
         document.getElementById('project-id').value = '';
         document.getElementById('project-has-budget').checked = false;
         document.getElementById('project-status').value = 'En cours';
-        document.getElementById('project-type').value = 'autre';
+        setFormTypes([]);
         document.getElementById('project-steps-hint').classList.remove('hidden');
     }
     toggleBudgetInput();
@@ -2120,6 +2231,7 @@ function openProjectModal(id = null) {
 }
 
 function cancelProjectModal() { closeModal('project-modal'); }
+function setFormTypes(types) { document.querySelectorAll('#project-types input').forEach(i => { i.checked = types.includes(i.value); }); }
 
 function saveProject(e) {
     e.preventDefault();
@@ -2128,7 +2240,11 @@ function saveProject(e) {
     const hasBudget = document.getElementById('project-has-budget').checked;
     const rateRaw = parseFloat(document.getElementById('project-hourly-rate').value);
     const priceRaw = parseFloat(document.getElementById('project-price').value);
-    const type = document.getElementById('project-type').value;
+    const types = [...document.querySelectorAll('#project-types input:checked')].map(i => i.value);
+    if (!types.length) types.push('autre');
+    const typeSteps = t => (PROJECT_TYPES[t] || PROJECT_TYPES.autre).steps.map(label => ({ id: uid('st_'), label, date: '', done: false, type: t }));
+    // Type ajouté à un projet existant : ses étapes viennent s'ajouter, les autres ne bougent pas
+    const steps = existing ? [...existing.steps, ...types.filter(t => !existing.types.includes(t)).flatMap(typeSteps)] : types.flatMap(typeSteps);
     const status = document.getElementById('project-status').value;
     const invoiceRaw = document.getElementById('project-invoice-url').value.trim();
     if (invoiceRaw && !safeUrl(invoiceRaw)) { alert('Le lien devis / facture doit commencer par https://'); return; }
@@ -2139,7 +2255,8 @@ function saveProject(e) {
         createdAt: existing ? (projectCreatedAt(existing) || new Date().toISOString()) : new Date().toISOString(),
         name: document.getElementById('project-name').value.trim(),
         clientId: document.getElementById('project-client-id').value,
-        type,
+        type: types[0],
+        types,
         hasBudget,
         hourBudget: hasBudget ? (parseFloat(document.getElementById('project-hour-budget').value) || 10) : null,
         hourlyRate: Number.isFinite(rateRaw) ? rateRaw : DEFAULT_RATE,
@@ -2150,9 +2267,10 @@ function saveProject(e) {
         invoiceUrl: invoiceRaw ? safeUrl(invoiceRaw) : '',
         description: document.getElementById('project-description').value.trim(),
         fictif: document.getElementById('project-fictif').checked,
-        steps: existing ? existing.steps : (PROJECT_TYPES[type] || PROJECT_TYPES.autre).steps.map(label => ({ id: uid('st_'), label, date: '', done: false })),
+        steps,
         links: existing ? existing.links : [],
-        notes: existing ? existing.notes : ''
+        notes: existing ? existing.notes : '',
+        journal: existing ? existing.journal : []
     };
 
     const index = existing ? appData.projects.findIndex(p => p.id === id) : -1;
@@ -2175,12 +2293,11 @@ function deleteProject(id) {
     }
     const n = projectSessions(id).length;
     let msg = `Supprimer le projet « ${p.name} » ?`;
-    if (n || (p.notes && p.notes.trim())) msg += `\n\nSes ${n} session(s), ses étapes, ses liens et son carnet de notes seront aussi supprimés.`;
+    if (n || p.journal.length) msg += `\n\nSes ${n} session(s), ses étapes, ses liens et son journal seront aussi supprimés.`;
     if (!confirm(msg)) return;
     appData.projects = appData.projects.filter(x => x.id !== id);
     appData.sessions = appData.sessions.filter(s => s.projectId !== id);
     closeModal('project-detail-modal');
-    if (currentNotesTarget === id) switchNotesTarget('general');
     commitChange();
 }
 
@@ -2296,7 +2413,6 @@ function deleteClient(id) {
     appData.clients = appData.clients.filter(x => x.id !== id);
     appData.projects = appData.projects.filter(p => p.clientId !== id);
     appData.sessions = appData.sessions.filter(s => !projIds.includes(s.projectId));
-    if (projIds.includes(currentNotesTarget)) switchNotesTarget('general');
     commitChange();
 }
 

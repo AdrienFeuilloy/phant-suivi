@@ -25,7 +25,7 @@
     <header class="masthead">
         <div class="masthead-in">
             <div class="min-w-0">
-                <h1 class="wordmark m-0">PHANT STUDIO <span class="version">v3.6.0</span></h1>
+                <h1 class="wordmark m-0">PHANT STUDIO <span class="version">v3.7.0</span></h1>
                 <div class="brand-sub">
                     <span id="sync-status-badge" class="sync sync-warning" role="status">Local uniquement</span>
                     <span class="tagline hidden lg:inline">Chaque création en fait rêver d’autres.</span>
@@ -35,6 +35,8 @@
                 <button id="header-timer-chip" type="button" data-action="switchTab" data-arg="dashboard" class="timer-chip num hidden" aria-label="Chrono en cours, ouvrir le tableau de bord">
                     <span class="reg" aria-hidden="true"></span><span id="header-timer-text">0:00</span>
                 </button>
+                <button type="button" data-action="switchTab" data-arg="site" class="btn btn-ghost btn-icon md:hidden" aria-label="Site"><i data-lucide="globe" aria-hidden="true"></i></button>
+                <button type="button" data-action="switchTab" data-arg="gabarits" class="btn btn-ghost btn-icon md:hidden" aria-label="Gabarits"><i data-lucide="grid-3x3" aria-hidden="true"></i></button>
                 <a href="accueil/" class="btn btn-ghost" aria-label="Accueil">
                     <i data-lucide="house" aria-hidden="true"></i><span class="hidden md:inline">Accueil</span>
                 </a>
@@ -54,9 +56,6 @@
             <button type="button" data-action="switchTab" data-arg="dashboard" id="btn-tab-dashboard" class="tab" aria-current="page">
                 <i data-lucide="layout-dashboard" aria-hidden="true"></i><span class="l-long">Tableau de bord</span><span class="l-short">Tableau</span>
             </button>
-            <button type="button" data-action="switchTab" data-arg="timer" id="btn-tab-timer" class="tab">
-                <i data-lucide="timer" aria-hidden="true"></i><span class="l-long">Chrono & notes</span><span class="l-short">Chrono</span>
-            </button>
             <button type="button" data-action="switchTab" data-arg="projects" id="btn-tab-projects" class="tab">
                 <i data-lucide="folder-kanban" aria-hidden="true"></i><span>Projets</span>
             </button>
@@ -69,10 +68,10 @@
             <button type="button" data-action="switchTab" data-arg="stats" id="btn-tab-stats" class="tab">
                 <i data-lucide="bar-chart-3" aria-hidden="true"></i><span>Stats</span>
             </button>
-            <button type="button" data-action="switchTab" data-arg="site" id="btn-tab-site" class="tab">
+            <button type="button" data-action="switchTab" data-arg="site" id="btn-tab-site" class="tab tab-pc">
                 <i data-lucide="globe" aria-hidden="true"></i><span>Site</span>
             </button>
-            <button type="button" data-action="switchTab" data-arg="gabarits" id="btn-tab-gabarits" class="tab">
+            <button type="button" data-action="switchTab" data-arg="gabarits" id="btn-tab-gabarits" class="tab tab-pc">
                 <i data-lucide="grid-3x3" aria-hidden="true"></i><span>Gabarits</span>
             </button>
         </div>
@@ -87,6 +86,10 @@
                 <div class="dash-col">
                     <!-- Chrono -->
                     <section class="panel panel-strong crop chrono-panel" aria-label="Chrono">
+                        <div id="timer-forgot-banner" class="hidden note-warn grid gap-2 mb-4">
+                            <p class="m-0">Le chrono tourne depuis plus de 4 heures. Tu l'as peut-être oublié ?</p>
+                            <button type="button" data-action="fixForgottenTimer" class="btn btn-sm justify-self-start">Corriger la durée</button>
+                        </div>
                         <div id="dash-chrono-running" class="hidden grid gap-4 md:grid-cols-[1fr_auto] md:items-end">
                             <div class="min-w-0">
                                 <div id="dash-timer-display" class="chrono-big">00:00:00</div>
@@ -98,6 +101,7 @@
                                 <button type="button" data-action="stopTimer" class="btn btn-primary btn-lg"><i data-lucide="square" aria-hidden="true"></i> Enregistrer</button>
                             </div>
                             <div id="dash-timer-slug" class="slug md:col-span-2"></div>
+                            <button type="button" data-action="discardTimer" class="link link-danger justify-self-start md:col-span-2">Annuler ce chrono sans l'enregistrer</button>
                         </div>
                         <div id="dash-chrono-idle" class="chrono-idle">
                             <label for="quick-project-select" class="label m-0">Lancer le chrono sur</label>
@@ -109,6 +113,7 @@
                                     <i data-lucide="play" aria-hidden="true"></i> Lancer
                                 </button>
                             </div>
+                            <button type="button" data-action="openSessionsModal" class="link justify-self-start">Historique des sessions</button>
                         </div>
                     </section>
 
@@ -140,133 +145,6 @@
                     </section>
                 </div>
             </div>
-        </section>
-
-        <!-- ================= CHRONO & NOTES ================= -->
-        <section id="tab-timer" class="tab-content hidden grid gap-6" aria-labelledby="btn-tab-timer">
-            <div class="page-head">
-                <div>
-                    <h2 class="page-title">Chrono & notes</h2>
-                    <p class="page-sub">Le chrono continue même si vous fermez la page.</p>
-                </div>
-                <div class="flex flex-wrap gap-2">
-                    <button type="button" data-action="openSessionsModal" class="btn"><i data-lucide="history" aria-hidden="true"></i> Historique des sessions</button>
-                    <a href="https://adrienfeuilloy.github.io/cerveau/" target="_blank" rel="noopener" class="btn" title="Déposer une capture dans la Boîte de Cerveau"><i data-lucide="notebook-pen" aria-hidden="true"></i> Capture client → Cerveau</a>
-                </div>
-            </div>
-
-            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
-                <!-- Chronomètre -->
-                <section class="panel panel-strong crop" aria-labelledby="timer-title">
-                    <div class="ph"><h3 id="timer-title" class="ph-title">Chronomètre</h3></div>
-                    <div class="pb grid gap-4">
-                        <div id="timer-forgot-banner" class="hidden note-warn grid gap-2">
-                            <p class="m-0">Le chrono tourne depuis plus de 4 heures. Vous l'avez peut-être oublié ?</p>
-                            <button type="button" data-action="fixForgottenTimer" class="btn btn-sm justify-self-start">Corriger la durée</button>
-                        </div>
-                        <span id="timer-display" class="timer-display" role="timer" aria-live="off">00:00:00</span>
-                        <div>
-                            <label for="timer-project-select" class="label">Projet</label>
-                            <select id="timer-project-select" class="field" data-change="onTimerFieldChange">
-                                <option value="">-- Sélectionner un projet --</option>
-                            </select>
-                        </div>
-                        <div id="timer-step-wrap" class="hidden">
-                            <label for="timer-step-id" class="label">Étape</label>
-                            <select id="timer-step-id" class="field" data-change="onTimerFieldChange"></select>
-                        </div>
-                        <div>
-                            <label for="timer-category" class="label">Catégorie</label>
-                            <input type="text" id="timer-category" class="field" value="Production" list="category-suggestions" data-input="onTimerFieldChange">
-                        </div>
-                        <div>
-                            <label for="timer-notes" class="label">Notes rapides</label>
-                            <input type="text" id="timer-notes" class="field" placeholder="Détails de la session…" data-input="onTimerFieldChange">
-                        </div>
-                        <div class="grid grid-cols-3 gap-2">
-                            <button type="button" id="btn-start-timer" data-action="startTimer" class="btn btn-primary">Lancer</button>
-                            <button type="button" id="btn-pause-timer" data-action="pauseTimer" disabled class="btn">Pause</button>
-                            <button type="button" id="btn-stop-timer" data-action="stopTimer" disabled class="btn">Enregistrer</button>
-                        </div>
-                        <button type="button" id="btn-reset-timer" data-action="discardTimer" disabled class="link link-danger justify-self-center">Annuler ce chrono sans l'enregistrer</button>
-                    </div>
-                </section>
-
-                <!-- Carnet de notes -->
-                <section class="panel lg:col-span-2 flex flex-col" aria-labelledby="notes-title">
-                    <div class="ph flex-wrap">
-                        <h3 id="notes-title" class="ph-title">Carnet de notes</h3>
-                        <span id="notes-save-status" class="muted text-[13px]" aria-live="polite">Enregistrement automatique</span>
-                    </div>
-                    <div class="pb grid gap-3 flex-1">
-                        <div class="flex flex-wrap items-end gap-2">
-                            <div class="flex-1 min-w-[200px]">
-                                <label for="notes-target" class="label">Carnet</label>
-                                <select id="notes-target" data-change="switchNotesTarget" data-with-value class="field"></select>
-                            </div>
-                            <button type="button" id="notes-open-project" data-action="openCurrentNotesProject" class="hidden btn">Fiche projet</button>
-                        </div>
-                        <div class="toolbar" role="toolbar" aria-label="Mise en forme">
-                            <button type="button" data-keep-focus data-action="formatText" data-id="bold" class="tool-btn font-bold">Gras</button>
-                            <button type="button" data-keep-focus data-action="formatText" data-id="italic" class="tool-btn italic">Italique</button>
-                            <button type="button" data-keep-focus data-action="formatText" data-id="underline" class="tool-btn underline">Souligné</button>
-                            <button type="button" data-keep-focus data-action="formatText" data-id="formatBlock" data-arg="h2" class="tool-btn font-heading">Titre</button>
-                            <button type="button" data-keep-focus data-action="formatText" data-id="formatBlock" data-arg="p" class="tool-btn">Texte</button>
-                            <button type="button" data-keep-focus data-action="formatText" data-id="insertUnorderedList" class="tool-btn">• Puces</button>
-                            <button type="button" data-keep-focus data-action="formatText" data-id="insertOrderedList" class="tool-btn">1. Liste</button>
-                            <button type="button" data-action="clearNotes" class="tool-btn ml-auto">Tout effacer</button>
-                        </div>
-                        <div id="rich-text-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Notes" class="field flex-1 min-h-[320px] overflow-y-auto p-4" data-placeholder="Notes de réunion, idées, comptes-rendus… (enregistrement automatique)"></div>
-                    </div>
-                </section>
-            </div>
-
-            <!-- Questionnaires -->
-            <section class="panel" aria-labelledby="quest-title">
-                <div class="ph flex-wrap">
-                    <h3 id="quest-title" class="ph-title">Questionnaires prédéfinis</h3>
-                    <div class="flex flex-wrap gap-2">
-                        <button type="button" data-action="loadQuestionnaire" data-id="mariage" class="btn btn-sm"><i data-lucide="copy" aria-hidden="true"></i> Mariage</button>
-                        <button type="button" data-action="loadQuestionnaire" data-id="affiches" class="btn btn-sm"><i data-lucide="copy" aria-hidden="true"></i> Affiches</button>
-                        <button type="button" data-action="loadQuestionnaire" data-id="logo" class="btn btn-sm"><i data-lucide="copy" aria-hidden="true"></i> Logo / DA</button>
-                    </div>
-                </div>
-                <div class="pb grid gap-3">
-                    <p class="hint m-0">Un clic insère le brief type dans le carnet ouvert.</p>
-                    <details>
-                        <summary class="link inline-block">Voir le contenu des questionnaires</summary>
-                        <div class="pt-4 grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
-                            <div class="box-kraft grid gap-2">
-                                <h4 class="sheet-section-title">Mariage & papeterie</h4>
-                                <ul class="list-disc pl-5 grid gap-1 m-0">
-                                    <li><strong>Vision :</strong> date, lieu, ambiance, palette, histoire du couple, inspirations.</li>
-                                    <li><strong>Papeterie :</strong> save the date, faire-part, RSVP, jour J, remerciements.</li>
-                                    <li><strong>Technique :</strong> quantités, textes, formats, papiers, finitions.</li>
-                                    <li><strong>Calendrier :</strong> planning d'envoi, budget global.</li>
-                                </ul>
-                            </div>
-                            <div class="box-kraft grid gap-2">
-                                <h4 class="sheet-section-title">Affiches & événementiel</h4>
-                                <ul class="list-disc pl-5 grid gap-1 m-0">
-                                    <li><strong>Message :</strong> nom de l'événement, message clé, call to action.</li>
-                                    <li><strong>DA :</strong> style, palette, logos partenaires.</li>
-                                    <li><strong>Technique :</strong> formats print, déclinaisons web, contraintes imprimeur.</li>
-                                    <li><strong>Calendrier :</strong> BAT, lancement campagne.</li>
-                                </ul>
-                            </div>
-                            <div class="box-kraft grid gap-2">
-                                <h4 class="sheet-section-title">Logo & identité</h4>
-                                <ul class="list-disc pl-5 grid gap-1 m-0">
-                                    <li><strong>Entreprise :</strong> activité, cible, valeurs.</li>
-                                    <li><strong>Graphisme :</strong> style, couleurs, typos, concurrence.</li>
-                                    <li><strong>Livrables :</strong> déclinaisons, charte, supports.</li>
-                                    <li><strong>Planning & droits :</strong> deadline, cession de droits.</li>
-                                </ul>
-                            </div>
-                        </div>
-                    </details>
-                </div>
-            </section>
         </section>
 
         <!-- ================= PROJETS ================= -->
@@ -576,8 +454,8 @@
                         </div>
                     </div>
                     <div>
-                        <label for="manual-notes" class="label">Notes / descriptif</label>
-                        <input type="text" id="manual-notes" placeholder="Détails…" class="field">
+                        <label for="manual-notes" class="label">Note (elle s'ajoute au journal du projet)</label>
+                        <textarea id="manual-notes" rows="3" placeholder="Ce que tu as fait, ce qui reste…" class="field"></textarea>
                     </div>
                 </div>
                 <div class="sheet-foot">
@@ -661,12 +539,12 @@
                             </select>
                             <p id="project-no-client-hint" class="hidden err text-[13px] mt-1 mb-0">Créez d'abord un client dans l'onglet « Clients ».</p>
                         </div>
-                        <div>
-                            <label for="project-type" class="label">Type</label>
-                            <select id="project-type" class="field"></select>
-                        </div>
+                        <fieldset class="m-0 p-0 border-0">
+                            <legend class="label">Types (un ou plusieurs)</legend>
+                            <div id="project-types" class="grid gap-1"></div>
+                        </fieldset>
                     </div>
-                    <p id="project-steps-hint" class="hint -mt-2 mb-0">Les étapes types de ce genre de projet seront ajoutées automatiquement (modifiables ensuite).</p>
+                    <p id="project-steps-hint" class="hint -mt-2 mb-0">Chaque type coché ajoute sa liste d’étapes (modifiable ensuite).</p>
                     <div class="grid grid-cols-2 gap-4">
                         <div>
                             <label for="project-status" class="label">Statut</label>
@@ -704,8 +582,8 @@
                         <input type="url" id="project-invoice-url" placeholder="https://…" class="field">
                     </div>
                     <div>
-                        <label for="project-description" class="label">Description courte</label>
-                        <textarea id="project-description" rows="2" class="field"></textarea>
+                        <label for="project-description" class="label">Brief</label>
+                        <textarea id="project-description" rows="3" class="field" placeholder="Tu pourras le compléter dans la fiche, avec le questionnaire du type."></textarea>
                     </div>
                     <label class="flex items-center gap-2 font-semibold text-[15px] cursor-pointer">
                         <input type="checkbox" id="project-fictif" class="check">
