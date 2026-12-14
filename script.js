@@ -164,7 +164,7 @@ const ACTIONS = {
     switchTab, openConfigModal, exportDataCSV, quickStartTimer, toggleTimerPause, stopTimer, startTimer, pauseTimer,
     discardTimer, fixForgottenTimer, openSessionsModal, openCurrentNotesProject, formatText, clearNotes,
     loadQuestionnaire, openProjectModal, exportICS, changeCalendarMonth, openClientModal, closeModal, clearSessionFilters,
-    openManualSessionModal, closeAndOpenConfig,
+    openManualSessionModal, onManualProjectChange, closeAndOpenConfig,
     editProject, deleteProject, cancelClientModal, cancelProjectModal, suggestBudgetFromPrice, openLoginSetup, openVersionsModal,
     exportBackupJSON, logout, logoutAll, restoreVersion, openProjectDetailModal, editSession, deleteSession, startTimerForProject,
     openManualSessionForProject, addStep, moveStep, deleteStep, deleteLink, openNotesForProject, setProjectFilter,
@@ -261,6 +261,19 @@ function whatsappHtml(c, projectName) {
     return url ? ` · <a class="underline" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">WhatsApp</a>` : '';
 }
 function projectSessions(pid) { return appData.sessions.filter(s => s.projectId === pid); }
+// Étape liée à une session (champ facultatif stepId : les anciennes sessions n'en ont pas)
+function sessionStep(s) { const p = getProject(s.projectId); return (p && s.stepId && p.steps.find(x => x.id === s.stepId)) || null; }
+function sessionKind(s) { const st = sessionStep(s); return [s.category, st && st.label].filter(Boolean).join(' · '); }
+// Remplit la liste « Étape » pour un projet ; cachée s'il n'a pas d'étape
+function fillStepSelect(prefix, pid, value) {
+    const p = getProject(pid);
+    const steps = p ? p.steps : [];
+    const sel = document.getElementById(`${prefix}-step-id`);
+    sel.innerHTML = '<option value="">-- Aucune étape --</option>' + steps.map(st =>
+        `<option value="${escapeHtml(st.id)}">${escapeHtml(st.label)}${st.done ? ' (faite)' : ''}</option>`).join('');
+    sel.value = steps.some(st => st.id === value) ? value : '';
+    document.getElementById(`${prefix}-step-wrap`).classList.toggle('hidden', !steps.length);
+}
 function sumSecs(list) { return list.reduce((acc, s) => acc + (Number(s.durationSeconds) || 0), 0); }
 function projectSecs(pid) { return sumSecs(projectSessions(pid)); }
 function typeLabel(t) { return (PROJECT_TYPES[t] || PROJECT_TYPES.autre).label; }
@@ -765,14 +778,14 @@ function importBackupJSON(e) {
 
 function exportDataCSV() {
     const cell = v => `"${String(v ?? '').replace(/"/g, '""').replace(/\r?\n/g, ' ')}"`;
-    const rows = [['Date', 'Projet', 'Type', 'Client', 'Catégorie', 'Durée (h)', 'Taux visé (€/h)', 'Valeur temps (€)', 'Notes']];
+    const rows = [['Date', 'Projet', 'Type', 'Client', 'Catégorie', 'Étape', 'Durée (h)', 'Taux visé (€/h)', 'Valeur temps (€)', 'Notes']];
     sortedSessions(appData.sessions).forEach(s => {
         const p = getProject(s.projectId);
         const c = p ? getClient(p.clientId) : null;
         const hours = (Number(s.durationSeconds) || 0) / 3600;
         const rate = isReal(p) ? (Number(p.hourlyRate) || 0) : 0;
         rows.push([
-            formatDateFr(s.date), p ? p.name + (p.fictif ? ' (entraînement)' : '') : 'Projet supprimé', p ? typeLabel(p.type) : '', c ? clientName(c) : '', s.category,
+            formatDateFr(s.date), p ? p.name + (p.fictif ? ' (entraînement)' : '') : 'Projet supprimé', p ? typeLabel(p.type) : '', c ? clientName(c) : '', s.category, (sessionStep(s) || {}).label || '',
             hours.toFixed(2).replace('.', ','), String(rate).replace('.', ','),
             (hours * rate).toFixed(2).replace('.', ','), s.notes || ''
         ]);
@@ -926,6 +939,7 @@ function populateSelects() {
         el.innerHTML = '<option value="">-- Sélectionner un projet --</option>' + options;
         el.value = getProject(currentVal) ? currentVal : '';
     });
+    fillStepSelect('timer', document.getElementById('timer-project-select').value, timerState.stepId);
 
     const filterSel = document.getElementById('sessions-filter-project');
     const fVal = filterSel.value;
@@ -1329,6 +1343,7 @@ function loadTimerState() {
     const s = safeParse(lsGet(LS.timer), null) || {};
     return {
         projectId: s.projectId || '',
+        stepId: s.stepId || '',
         category: s.category || 'Production',
         notes: s.notes || '',
         startedAt: typeof s.startedAt === 'number' ? s.startedAt : null,
@@ -1347,11 +1362,15 @@ function restoreTimerUI() {
     document.getElementById('timer-category').value = timerState.category;
     document.getElementById('timer-notes').value = timerState.notes;
     if (timerState.projectId && getProject(timerState.projectId)) document.getElementById('timer-project-select').value = timerState.projectId;
+    fillStepSelect('timer', document.getElementById('timer-project-select').value, timerState.stepId);
     refreshTimerDisplay();
 }
 
 function onTimerFieldChange() {
-    timerState.projectId = document.getElementById('timer-project-select').value;
+    const pid = document.getElementById('timer-project-select').value;
+    if (pid !== timerState.projectId) fillStepSelect('timer', pid, '');
+    timerState.projectId = pid;
+    timerState.stepId = document.getElementById('timer-step-id').value;
     timerState.category = document.getElementById('timer-category').value;
     timerState.notes = document.getElementById('timer-notes').value;
     saveTimerState();
@@ -1396,6 +1415,7 @@ function refreshTimerDisplay() {
         const slug = [
             running ? `Démarré à ${new Date(timerState.startedAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}` : 'En pause',
             timerState.category || 'Production',
+            p && (p.steps.find(st => st.id === timerState.stepId) || {}).label,
             timerState.notes
         ].filter(Boolean);
         const slugEl = document.getElementById('dash-timer-slug');
@@ -1457,6 +1477,7 @@ function stopTimer() {
         date: timerState.sessionDate || todayLocal(),
         durationSeconds: secs,
         category: document.getElementById('timer-category').value.trim() || 'Production',
+        ...(document.getElementById('timer-step-id').value ? { stepId: document.getElementById('timer-step-id').value } : {}),
         notes: document.getElementById('timer-notes').value.trim()
     });
     commitChange();
@@ -1470,8 +1491,9 @@ function discardTimer() {
 }
 
 function resetTimerState() {
-    timerState = { projectId: timerState.projectId, category: 'Production', notes: '', startedAt: null, accumulated: 0, sessionDate: '' };
+    timerState = { projectId: timerState.projectId, stepId: '', category: 'Production', notes: '', startedAt: null, accumulated: 0, sessionDate: '' };
     saveTimerState();
+    document.getElementById('timer-step-id').value = '';
     document.getElementById('timer-category').value = 'Production';
     document.getElementById('timer-notes').value = '';
     refreshTimerDisplay();
@@ -1597,7 +1619,7 @@ function renderSessions() {
                 <td class="whitespace-nowrap font-semibold">${escapeHtml(formatDateFr(s.date))}</td>
                 <td class="t-num text-right sm:hidden">${formatHours(Number(s.durationSeconds) || 0)}</td>
                 <td class="t-wide">${p ? `<button type="button" class="link text-left py-0" data-action="openProjectDetailModal" data-id="${escapeHtml(p.id)}">${escapeHtml(p.name)}</button>` : '<span class="err">Projet supprimé</span>'}</td>
-                <td class="t-wide muted">${escapeHtml(s.category)}</td>
+                <td class="t-wide muted">${escapeHtml(sessionKind(s))}</td>
                 <td class="t-num hidden sm:table-cell">${formatHours(Number(s.durationSeconds) || 0)}</td>
                 <td class="t-wide">${escapeHtml(s.notes || '')}</td>
                 <td class="t-actions text-right whitespace-nowrap">
@@ -1622,6 +1644,7 @@ function openManualSessionModal(sessionId = null) {
         document.getElementById('manual-session-modal-title').innerText = 'Éditer la session';
         document.getElementById('manual-session-id').value = s.id;
         document.getElementById('manual-project-id').value = s.projectId;
+        fillStepSelect('manual', s.projectId, s.stepId);
         document.getElementById('manual-date').value = s.date;
         document.getElementById('manual-hours').value = ((Number(s.durationSeconds) || 0) / 3600).toFixed(2);
         document.getElementById('manual-category').value = s.category || '';
@@ -1631,9 +1654,12 @@ function openManualSessionModal(sessionId = null) {
         document.getElementById('manual-session-form').reset();
         document.getElementById('manual-session-id').value = '';
         document.getElementById('manual-date').value = todayLocal();
+        fillStepSelect('manual', '', '');
     }
     openModal('manual-session-modal');
 }
+
+function onManualProjectChange() { fillStepSelect('manual', document.getElementById('manual-project-id').value, ''); }
 
 function editSession(id) { openManualSessionModal(id); }
 
@@ -1643,9 +1669,11 @@ function saveManualSession(e) {
     const hours = parseFloat(String(document.getElementById('manual-hours').value).replace(',', '.')) || 0;
     if (hours <= 0) { alert('La durée doit être supérieure à 0.'); return; }
 
+    const stepId = document.getElementById('manual-step-id').value;
     const sessionData = {
         id: id || uid('s_'),
         projectId: document.getElementById('manual-project-id').value,
+        ...(stepId ? { stepId } : {}),
         date: document.getElementById('manual-date').value,
         durationSeconds: Math.round(hours * 3600),
         category: document.getElementById('manual-category').value.trim() || 'Production',
@@ -1701,10 +1729,12 @@ function renderProjectDetail(projectId) {
     const stepsHtml = p.steps.length ? p.steps.map((s, i) => {
         const sid = escapeHtml(s.id);
         const late = !s.done && s.date && s.date < todayLocal();
+        const stepSecs = sumSecs(projSessions.filter(x => x.stepId === s.id));
         return `
             <div class="flex flex-wrap sm:flex-nowrap items-center gap-2 py-2 border-t border-dashed border-[#150C1B]/40 first:border-t-0">
                 <input type="checkbox" ${s.done ? 'checked' : ''} data-change="toggleStep" data-id="${pid}" data-arg="${sid}" class="check" aria-label="Étape faite : ${escapeHtml(s.label)}">
                 <input type="text" value="${escapeHtml(s.label)}" data-change="renameStep" data-id="${pid}" data-arg="${sid}" aria-label="Nom de l'étape" class="field flex-1 min-w-[140px] min-h-[40px] py-1 bg-transparent border-transparent hover:border-[#150C1B]/40 ${s.done ? 'line-through text-[#4D3C58]' : 'font-semibold'}">
+                ${stepSecs ? `<span class="t-num muted text-sm whitespace-nowrap" title="Temps passé sur cette étape">${formatHours(stepSecs)}</span>` : ''}
                 <input type="date" value="${escapeHtml(s.date || '')}" data-change="setStepDate" data-id="${pid}" data-arg="${sid}" aria-label="Date de l'étape" class="field field-inline min-h-[40px] py-1 text-[15px] ${late ? 'border-[#A12950] text-[#A12950]' : ''}">
                 <span class="flex gap-1">
                     <button type="button" data-action="moveStep" data-id="${pid}" data-arg="${sid}" data-arg2="-1" class="btn btn-icon btn-ghost btn-sm" ${i === 0 ? 'disabled' : ''} aria-label="Monter l'étape"><i data-lucide="arrow-up" aria-hidden="true"></i></button>
@@ -1730,7 +1760,7 @@ function renderProjectDetail(projectId) {
             <tr>
                 <td class="whitespace-nowrap font-semibold">${escapeHtml(formatDateFr(s.date))}</td>
                 <td class="t-num text-right">${formatHours(Number(s.durationSeconds) || 0)}</td>
-                <td class="t-wide muted">${escapeHtml(s.category)}</td>
+                <td class="t-wide muted">${escapeHtml(sessionKind(s))}</td>
                 <td class="t-wide">${escapeHtml(s.notes || '')}</td>
                 <td class="t-actions text-right whitespace-nowrap">
                     <button type="button" data-action="editSession" data-id="${escapeHtml(s.id)}" class="link">Éditer</button>
@@ -1796,7 +1826,7 @@ function renderProjectDetail(projectId) {
             <h4 class="sheet-section-title">Sessions de travail</h4>
             <div class="table-wrap">
                 <table class="table table-stack">
-                    <thead><tr><th>Date</th><th>Durée</th><th>Catégorie</th><th>Notes</th><th class="text-right">Actions</th></tr></thead>
+                    <thead><tr><th>Date</th><th>Durée</th><th>Catégorie · étape</th><th>Notes</th><th class="text-right">Actions</th></tr></thead>
                     <tbody>${sessionRows}</tbody>
                 </table>
             </div>
@@ -1818,6 +1848,7 @@ function startTimerForProject(pid) {
 function openManualSessionForProject(projectId) {
     openManualSessionModal();
     document.getElementById('manual-project-id').value = projectId;
+    onManualProjectChange();
 }
 
 // Étapes
@@ -1829,6 +1860,7 @@ function deleteStep(pid, sid) {
     const { p, s } = findStep(pid, sid);
     if (!s || !confirm(`Supprimer l'étape « ${s.label} » ?`)) return;
     p.steps = p.steps.filter(x => x.id !== sid);
+    appData.sessions.forEach(x => { if (x.stepId === sid) delete x.stepId; });
     commitChange();
 }
 function moveStep(pid, sid, dir) {

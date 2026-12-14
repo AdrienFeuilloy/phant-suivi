@@ -171,6 +171,10 @@
                                 <option value="">-- Sélectionner un projet --</option>
                             </select>
                         </div>
+                        <div id="timer-step-wrap" class="hidden">
+                            <label for="timer-step-id" class="label">Étape</label>
+                            <select id="timer-step-id" class="field" data-change="onTimerFieldChange"></select>
+                        </div>
                         <div>
                             <label for="timer-category" class="label">Catégorie</label>
                             <input type="text" id="timer-category" class="field" value="Production" list="category-suggestions" data-input="onTimerFieldChange">
@@ -516,7 +520,7 @@
                 <div class="table-wrap">
                     <table class="table table-stack">
                         <thead>
-                            <tr><th>Date</th><th>Projet</th><th>Catégorie</th><th>Durée</th><th>Notes</th><th class="text-right">Actions</th></tr>
+                            <tr><th>Date</th><th>Projet</th><th>Catégorie · étape</th><th>Durée</th><th>Notes</th><th class="text-right">Actions</th></tr>
                         </thead>
                         <tbody id="sessions-table-body"></tbody>
                     </table>
@@ -550,7 +554,11 @@
                     <input type="hidden" id="manual-session-id">
                     <div>
                         <label for="manual-project-id" class="label">Projet</label>
-                        <select id="manual-project-id" required class="field"></select>
+                        <select id="manual-project-id" required class="field" data-change="onManualProjectChange"></select>
+                    </div>
+                    <div id="manual-step-wrap" class="hidden">
+                        <label for="manual-step-id" class="label">Étape</label>
+                        <select id="manual-step-id" class="field"></select>
                     </div>
                     <div>
                         <label for="manual-date" class="label">Date</label>
