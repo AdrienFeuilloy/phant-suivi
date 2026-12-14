@@ -1,7 +1,7 @@
 'use strict';
 
 /* =====================================================================
-   PHANT STUDIO — Suivi & Gestion Projets  (v3.8.0)
+   PHANT STUDIO — Suivi & Gestion Projets  (v3.9.0)
    Données : localStorage (cet appareil) + data.json dans un dépôt
    GitHub PRIVÉ (synchronisation entre appareils).
    ===================================================================== */
@@ -186,7 +186,7 @@ const ACTIONS = {
     openManualSessionForProject, addStep, deleteStep, deleteLink, setProjectFilter,
     editClient, deleteClient, loadSite, toggleSiteTodo, deleteSiteTodo,
     // champs (change / input)
-    linkRdv, saveBrief, renderProjects, renderClients, renderStats, renderSessions, saveMonthlyGoal,
+    linkRdv, attachRdv, unlinkRdv, saveBrief, renderProjects, renderClients, renderStats, renderSessions, saveMonthlyGoal,
     toggleBudgetInput, importBackupJSON, onProjectClientChange, toggleStep, renameStep, setStepDate,
     // formulaires (submit)
     saveManualSession, saveClient, saveProject, handleLoginSubmit, handleAuthSubmit, addLink, addSiteTodo, addJournal, saveJournalEdit
@@ -883,6 +883,11 @@ function linkRdv(id, projectId) {
     appData.rdvLinks[id] = projectId;
     commitChange();
 }
+function attachRdv(pid, rdvId) { linkRdv(rdvId, pid); }
+// « - » : détaché à la main, même si l'automate avait trouvé un projet (#P123 dans l'événement)
+function unlinkRdv(id) { appData.rdvLinks[id] = '-'; commitChange(); }
+// RDV qu'on peut rattacher : 30 derniers jours (ce que garde l'automate) et à venir
+const rdvLinkable = () => rdvList.filter(r => r.s.slice(0, 10) >= addDaysIso(todayLocal(), -30));
 function rdvUrl(id) { return `${location.origin}${location.pathname}#rdv=${encodeURIComponent(id)}`; }
 async function copyRdvLink(id) {
     try { await navigator.clipboard.writeText(rdvUrl(id)); alert('Lien copié : colle-le dans la description de l’événement Google.'); }
@@ -892,7 +897,7 @@ function openRdv(id) {
     const r = rdvList.find(x => x.id === id);
     if (!r) return;
     const pid = rdvProjectId(r);
-    if (pid) openProjectDetailModal(pid);
+    if (pid) { editingJournal = 'rdv:' + id; openProjectDetailModal(pid); }
     else { closeModal('project-detail-modal'); switchTab('planning'); }
     setTimeout(() => { const el = document.getElementById('rdv-' + id); if (el) { el.scrollIntoView({ block: 'center' }); el.querySelector('textarea, select')?.focus({ preventScroll: true }); } }, 80);
 }
@@ -1206,9 +1211,11 @@ function renderDashboard() {
     const flagged = new Set(alerts.filter(a => a.kind === 'deadline').map(a => a.pid));
     const upcoming = allEvents().filter(e => !e.done && e.date >= today && e.date <= limit && !isDelivered(e.project)
         && !(e.kind === 'deadline' && flagged.has(e.project.id))).slice(0, 6);
-    document.getElementById('dash-alert-count').innerText = alerts.length || '';
-    document.getElementById('dash-alerts').innerHTML =
-        (alerts.length ? alerts.map(alertRowHtml).join('') : '<p class="empty"><strong>Rien à signaler.</strong>Pas de retard, pas de devis à relancer.</p>') +
+    // RDV d'aujourd'hui et de demain, en tête : un clic ouvre leur note
+    const rdvNear = rdvEvents().filter(e => e.date >= today && e.date <= addDaysIso(today, 1)).sort((a, b) => a.r.s.localeCompare(b.r.s));
+    document.getElementById('dash-alert-count').innerText = (alerts.length + rdvNear.length) || '';
+    document.getElementById('dash-alerts').innerHTML = rdvNear.map(rdvRowHtml).join('') +
+        (alerts.length || rdvNear.length ? alerts.map(alertRowHtml).join('') : '<p class="empty"><strong>Rien à signaler.</strong>Pas de retard, pas de devis à relancer.</p>') +
         (upcoming.length ? '<div class="row-sub">À venir</div>' + upcoming.map(e => alertRowHtml({
             level: 'info', when: daysTag(daysBetween(today, e.date)),
             title: e.kind === 'deadline' ? 'Deadline' : e.label,
@@ -1311,7 +1318,7 @@ function renderPlanning() {
     const upcoming = events.filter(e => !e.done && e.date >= today && e.date <= limit);
     const late = events.filter(e => !e.done && e.date < today && !isDelivered(e.project));
     const rdvSoon = rdvs.filter(e => e.date >= today && e.date <= limit);
-    const rdvFree = rdvs.filter(e => e.date >= today && !rdvProjectId(e.r));
+    const rdvFree = rdvs.filter(e => e.date >= addDaysIso(today, -30) && !rdvProjectId(e.r));
     document.getElementById('planning-upcoming').innerHTML =
         (rdvSoon.length ? `<div class="row-sub border-t-0">Rendez-vous</div>${rdvSoon.map(rdvRowHtml).join('')}${upcoming.length || late.length ? '<div class="row-sub">Étapes et deadlines</div>' : ''}` : '') +
         (late.length ? `<div class="row-sub border-t-0">En retard</div>${late.map(eventLineHtml).join('')}<div class="row-sub">À venir</div>` : '') +
@@ -1678,7 +1685,7 @@ function journalEntryHtml(p, e) {
         return `<div class="journal-entry" id="rdv-${escapeHtml(r.id)}">
             <div class="journal-head"><span class="journal-kind journal-rdv">RDV</span><strong>${escapeHtml(r.t)}</strong>
                 <span class="muted">${escapeHtml(formatDateShort(r.s.slice(0, 10)))} · ${escapeHtml(rdvTime(r))}${r.loc ? ' · ' + escapeHtml(r.loc) : ''}</span>
-                <span class="ml-auto flex gap-3"><button type="button" data-action="copyRdvLink" data-id="${escapeHtml(r.id)}" class="link">Copier le lien</button></span></div>
+                <span class="ml-auto flex gap-3"><button type="button" data-action="copyRdvLink" data-id="${escapeHtml(r.id)}" class="link">Copier le lien</button><button type="button" data-action="unlinkRdv" data-id="${escapeHtml(r.id)}" class="link">Détacher</button></span></div>
             ${r.d ? `<p class="m-0 text-sm muted whitespace-pre-line line-clamp-6">${escapeHtml(r.d)}</p>` : ''}
             ${docs ? `<p class="m-0 text-sm">${docs}</p>` : ''}
             ${editingJournal === key ? journalEditHtml(p.id, key, note, 'Notes de réunion')
@@ -1696,11 +1703,13 @@ function journalEntryHtml(p, e) {
 
 function journalHtml(p) {
     const list = journalEntries(p);
+    const free = rdvLinkable().filter(r => rdvProjectId(r) !== p.id).sort((a, b) => b.s.localeCompare(a.s));
+    const attach = free.length ? `<select data-change="attachRdv" data-id="${escapeHtml(p.id)}" data-with-value class="field field-inline min-h-[40px] py-1" aria-label="Rattacher un rendez-vous à ce projet"><option value="">Rattacher un RDV…</option>${free.map(r => `<option value="${escapeHtml(r.id)}">${escapeHtml(formatDateShort(r.s.slice(0, 10)) + ' · ' + rdvTitle(r))}${rdvProjectId(r) ? ' (déjà sur ' + escapeHtml(getProject(rdvProjectId(r)).name) + ')' : ''}</option>`).join('')}</select>` : '';
     return `<section class="sheet-section">
         <h4 class="sheet-section-title">Journal ${list.length ? `<span class="muted">· ${list.length}</span>` : ''}</h4>
         <form data-submit="addJournal" data-id="${escapeHtml(p.id)}" class="grid gap-2">
             <textarea name="text" rows="2" class="field" placeholder="Une décision, un appel, une idée…" aria-label="Nouvelle note du journal"></textarea>
-            <button type="submit" class="btn btn-sm justify-self-start"><i data-lucide="plus" aria-hidden="true"></i> Ajouter au journal</button>
+            <span class="flex flex-wrap gap-2 items-center"><button type="submit" class="btn btn-sm"><i data-lucide="plus" aria-hidden="true"></i> Ajouter au journal</button>${attach}</span>
         </form>
         <div class="journal">${list.map(e => journalEntryHtml(p, e)).join('') || '<p class="hint m-0">Les notes de RDV, de séance et tes notes libres arriveront ici, de la plus récente à la plus ancienne.</p>'}</div>
     </section>`;
