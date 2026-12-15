@@ -10,6 +10,9 @@ Tableau de bord (avec le chrono), Projets, Planning, Clients, Stats, Gabarits (g
 ## La fiche projet
 Trois zones : **Brief** (ce que veut le client ; boutons pour insérer le questionnaire de chaque type), **Étapes** (une liste par type coché, tuiles à glisser par la poignée, au clavier avec les flèches) et **Journal** (une seule chronologie : notes libres `journal`, notes de RDV `rdvNotes`, notes de session). Un projet peut avoir plusieurs types (`types` ; `type` garde le premier pour les automates). L'ancien carnet (`notes`) est repris une fois comme première note du journal et reste dans `data.json`. « Démarrer le RDV » lance le chrono et ouvre la note du RDV.
 
+## Condensé
+« Condensé » en haut de la fiche projet résume le projet en quelques lignes, prêtes à copier : client, statut, forfait, heures, deadline, prochain RDV, réponses remplies du Brief (sans les questions vides ni les règles), avancement des étapes et 3 dernières notes du journal.
+
 ## Fiches techniques
 Dans le Brief, « Fiche technique… » ajoute la fiche d'un support (affiche, flyer ou dépliant, carte de visite, faire-part, logo et identité, pochette ou couverture), à remplir seul après le RDV : « À décider » (les vrais choix) puis « Règles » (repères solides, le gabarit de l'imprimeur prime) et le piège typique. Les règles vivent ici, plus dans Cerveau.
 

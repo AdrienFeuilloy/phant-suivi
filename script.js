@@ -1,7 +1,7 @@
 'use strict';
 
 /* =====================================================================
-   PHANT STUDIO — Suivi & Gestion Projets  (v3.11.0)
+   PHANT STUDIO — Suivi & Gestion Projets  (v3.12.0)
    Données : localStorage (cet appareil) + data.json dans un dépôt
    GitHub PRIVÉ (synchronisation entre appareils).
    ===================================================================== */
@@ -186,7 +186,7 @@ const ACTIONS = {
     openManualSessionForProject, addStep, deleteStep, deleteLink, setProjectFilter,
     editClient, deleteClient, loadSite, toggleSiteTodo, deleteSiteTodo,
     // champs (change / input)
-    linkRdv, insertFiche, attachRdv, unlinkRdv, saveBrief, renderProjects, renderClients, renderStats, renderSessions, saveMonthlyGoal,
+    linkRdv, insertFiche, openCondense, copyCondense, attachRdv, unlinkRdv, saveBrief, renderProjects, renderClients, renderStats, renderSessions, saveMonthlyGoal,
     toggleBudgetInput, importBackupJSON, onProjectClientChange, toggleStep, renameStep, setStepDate,
     // formulaires (submit)
     saveManualSession, saveClient, saveProject, handleLoginSubmit, handleAuthSubmit, addLink, addSiteTodo, addJournal, saveJournalEdit
@@ -1804,6 +1804,48 @@ function deleteJournal(pid, jid) {
     commitChange();
 }
 
+/* ---------------------------------------------------------------------
+   CONDENSÉ : la fiche projet en quelques lignes, prête à copier
+   (réponses remplies seulement : pas de questions vides, pas de règles)
+   --------------------------------------------------------------------- */
+const isHeading = l => /^\d+\. /.test(l) || (/^[^a-zà-ÿ]+$/.test(l) && /[A-Z]/.test(l));
+function condensedBrief(text) {
+    const kept = (text || '').split('\n').map(l => l.trim()).filter(l => l && !/:\s*$/.test(l) && !l.startsWith('• ')
+        && !/^(À décider|Règles)$/.test(l) && !/^Piège :/.test(l));
+    return kept.filter((l, i) => !isHeading(l) || (kept[i + 1] && !isHeading(kept[i + 1]))).join('\n');
+}
+function condenseText(p) {
+    const c = getClient(p.clientId), today = todayLocal();
+    const done = p.steps.filter(s => s.done).length;
+    const next = p.steps.filter(s => !s.done).slice(0, 3).map(s => `- ${s.label}${s.date ? ' (' + formatDateShort(s.date) + ')' : ''}`);
+    const rdv = rdvList.filter(r => rdvProjectId(r) === p.id && r.s.slice(0, 10) >= today).sort((a, b) => a.s.localeCompare(b.s))[0];
+    const recent = journalEntries(p).slice(0, 3).map(e => {
+        const t = e.kind === 'note' ? e.j.text : e.kind === 'rdv' ? `RDV ${e.r.t} : ${appData.rdvNotes[e.r.id] || 'pas de note'}` : e.s.notes;
+        const one = t.replace(/\s+/g, ' ').trim();
+        return `- ${e.at ? formatDateShort(e.at.slice(0, 10)) + ' : ' : ''}${one.length > 140 ? one.slice(0, 140) + '…' : one}`;
+    });
+    const brief = condensedBrief(p.description);
+    return [
+        `${p.name.toUpperCase()}${p.fictif ? ' (entraînement)' : ''}`,
+        `${clientName(c)} · ${p.status} · ${typesLabel(p)}`,
+        [p.price ? `Forfait ${formatEuroRound(p.price)}` : '', `${formatHours(projectSecs(p.id))} passées`, p.deadline ? `deadline ${formatDateShort(p.deadline)}` : ''].filter(Boolean).join(' · '),
+        rdv ? `Prochain RDV : ${formatDateShort(rdv.s.slice(0, 10))} ${rdvTime(rdv)}` : '',
+        brief ? `\nBRIEF\n${brief}` : '',
+        p.steps.length ? `\nÉTAPES ${done}/${p.steps.length}${next.length ? '\n' + next.join('\n') : ''}` : '',
+        recent.length ? `\nDERNIÈRES NOTES\n${recent.join('\n')}` : ''
+    ].filter(Boolean).join('\n');
+}
+function openCondense(pid) {
+    const p = getProject(pid);
+    if (!p) return;
+    document.getElementById('condense-text').textContent = condenseText(p);
+    openModal('condense-modal');
+}
+async function copyCondense() {
+    const t = document.getElementById('condense-text').textContent;
+    try { await navigator.clipboard.writeText(t); alert('Condensé copié.'); } catch (e) { prompt('Copie ce texte :', t); }
+}
+
 // Mode RDV : chrono lancé (catégorie « Rendez-vous client »), fiche ouverte, note du RDV prête à écrire
 function startRdv(id) {
     const r = rdvList.find(x => x.id === id);
@@ -1952,6 +1994,7 @@ function renderProjectDetail(projectId) {
 
     document.getElementById('modal-project-title').innerText = p.name;
     document.getElementById('detail-edit-btn').dataset.id = p.id;
+    document.getElementById('detail-condense-btn').dataset.id = p.id;
 
     const stepsHtml = stepsListHtml(p, projSessions);
 

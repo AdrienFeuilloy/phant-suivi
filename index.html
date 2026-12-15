@@ -25,7 +25,7 @@
     <header class="masthead">
         <div class="masthead-in">
             <div class="min-w-0">
-                <h1 class="wordmark m-0">PHANT STUDIO <span class="version">v3.11.0</span></h1>
+                <h1 class="wordmark m-0">PHANT STUDIO <span class="version">v3.12.0</span></h1>
                 <div class="brand-sub">
                     <span id="sync-status-badge" class="sync sync-warning" role="status">Local uniquement</span>
                     <span class="tagline hidden lg:inline">Chaque création en fait rêver d’autres.</span>
@@ -414,10 +414,23 @@
         <div id="project-detail-scroll" class="sheet sheet-lg">
             <div class="sheet-head">
                 <h3 id="modal-project-title" class="sheet-title">Fiche projet</h3>
+                <button type="button" id="detail-condense-btn" data-action="openCondense" class="btn btn-sm"><i data-lucide="file-text" aria-hidden="true"></i> Condensé</button>
                 <button type="button" id="detail-edit-btn" data-action="editProject" class="btn btn-sm"><i data-lucide="pencil" aria-hidden="true"></i> Éditer</button>
                 <button type="button" data-action="closeModal" data-id="project-detail-modal" class="btn btn-icon btn-ghost" aria-label="Fermer"><i data-lucide="x" aria-hidden="true"></i></button>
             </div>
             <div id="modal-project-content" class="sheet-body"></div>
+        </div>
+    </div>
+
+    <!-- FENÊTRE : CONDENSÉ DE LA FICHE PROJET -->
+    <div id="condense-modal" class="modal z-60 hidden" role="dialog" aria-modal="true" aria-labelledby="condense-title">
+        <div class="sheet sheet-md">
+            <div class="sheet-head">
+                <h3 id="condense-title" class="sheet-title">Condensé</h3>
+                <button type="button" data-action="copyCondense" class="btn btn-sm btn-primary"><i data-lucide="copy" aria-hidden="true"></i> Copier</button>
+                <button type="button" data-action="closeModal" data-id="condense-modal" class="btn btn-icon btn-ghost" aria-label="Fermer"><i data-lucide="x" aria-hidden="true"></i></button>
+            </div>
+            <div class="sheet-body"><pre id="condense-text" class="m-0 whitespace-pre-wrap font-[inherit] text-[15px] leading-relaxed"></pre></div>
         </div>
     </div>
 
