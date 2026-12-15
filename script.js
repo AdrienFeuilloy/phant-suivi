@@ -1,7 +1,7 @@
 'use strict';
 
 /* =====================================================================
-   PHANT STUDIO — Suivi & Gestion Projets  (v3.12.1)
+   PHANT STUDIO — Suivi & Gestion Projets  (v3.12.2)
    Données : localStorage (cet appareil) + data.json dans un dépôt
    GitHub PRIVÉ (synchronisation entre appareils).
    ===================================================================== */

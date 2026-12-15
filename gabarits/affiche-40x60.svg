@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="406mm" height="606mm" viewBox="0 0 406 606">
+<title>Gabarit de grille : Affiche 40 x 60 cm</title>
+<desc>Format fini 400 x 600 mm, fond perdu 3 mm, marges 25 x 25 mm, 6 colonnes x 9 rangees, gouttiere 10 mm. Colonne 50.00 mm, rangee 52.22 mm. Calques : fond-perdu, format-fini, marges, colonnes, rangees.</desc>
+<g id="fond-perdu"><rect x="0" y="0" width="406" height="606" fill="none" stroke="#E8724C" stroke-width="0.2" stroke-dasharray="2 1"/></g>
+<g id="format-fini"><rect x="3" y="3" width="400" height="600" fill="none" stroke="#150C1B" stroke-width="0.25"/></g>
+<g id="marges"><rect x="28" y="28" width="350" height="550" fill="none" stroke="#A12950" stroke-width="0.25"/></g>
+<g id="colonnes" fill="#02968A" fill-opacity="0.12" stroke="#02968A" stroke-width="0.15">
+<rect x="28.000" y="28" width="50.000" height="550"/>
+<rect x="88.000" y="28" width="50.000" height="550"/>
+<rect x="148.000" y="28" width="50.000" height="550"/>
+<rect x="208.000" y="28" width="50.000" height="550"/>
+<rect x="268.000" y="28" width="50.000" height="550"/>
+<rect x="328.000" y="28" width="50.000" height="550"/>
+</g><g id="rangees" fill="none" stroke="#2B0263" stroke-width="0.15" stroke-dasharray="1.5 1">
+<rect x="28" y="28.000" width="350" height="52.222"/>
+<rect x="28" y="90.222" width="350" height="52.222"/>
+<rect x="28" y="152.444" width="350" height="52.222"/>
+<rect x="28" y="214.667" width="350" height="52.222"/>
+<rect x="28" y="276.889" width="350" height="52.222"/>
+<rect x="28" y="339.111" width="350" height="52.222"/>
+<rect x="28" y="401.333" width="350" height="52.222"/>
+<rect x="28" y="463.556" width="350" height="52.222"/>
+<rect x="28" y="525.778" width="350" height="52.222"/>
+</g></svg>
