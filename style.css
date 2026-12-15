@@ -191,7 +191,8 @@ body.app {
 .field:disabled { background: var(--papier); color: var(--gris); cursor: not-allowed; }
 .field::placeholder { color: #867096; }
 textarea.field { min-height: 72px; }
-.field-inline { display: inline-block; width: auto; }
+.field-inline { display: inline-block; width: auto; max-width: 100%; }
+select.field-inline { max-width: 18rem; text-overflow: ellipsis; }
 .label { display: block; margin-bottom: 6px; font: 700 12px/1.2 'Commissioner', sans-serif; letter-spacing: .06em; text-transform: uppercase; color: var(--gris); }
 .check { width: 20px; height: 20px; accent-color: var(--vert); flex: none; }
 .hint { font-size: 13px; color: var(--gris); }

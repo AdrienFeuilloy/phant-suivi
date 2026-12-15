@@ -10,6 +10,9 @@ Tableau de bord (avec le chrono), Projets, Planning, Clients, Stats, Gabarits (g
 ## La fiche projet
 Trois zones : **Brief** (ce que veut le client ; boutons pour insérer le questionnaire de chaque type), **Étapes** (une liste par type coché, tuiles à glisser par la poignée, au clavier avec les flèches) et **Journal** (une seule chronologie : notes libres `journal`, notes de RDV `rdvNotes`, notes de session). Un projet peut avoir plusieurs types (`types` ; `type` garde le premier pour les automates). L'ancien carnet (`notes`) est repris une fois comme première note du journal et reste dans `data.json`. « Démarrer le RDV » lance le chrono et ouvre la note du RDV.
 
+## Fiches techniques
+Dans le Brief, « Fiche technique… » ajoute la fiche d'un support (affiche, flyer ou dépliant, carte de visite, faire-part, logo et identité, pochette ou couverture), à remplir seul après le RDV : « À décider » (les vrais choix) puis « Règles » (repères solides, le gabarit de l'imprimeur prime) et le piège typique. Les règles vivent ici, plus dans Cerveau.
+
 ## Statuts et entraînement
 7 statuts : Premier contact, Devis envoyé, En cours, En pause, Livré (fichiers envoyés, solde pas encore vu dans Qonto : alerte « Solde à vérifier » après 15 jours), Terminé, Sans suite. Un client ou un projet coché « Entraînement » s'affiche partout avec son badge pointillé, et n'est exclu que des Stats et du chiffre d'affaires.
 
