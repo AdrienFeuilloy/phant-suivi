@@ -1,7 +1,7 @@
 'use strict';
 
 /* =====================================================================
-   PHANT STUDIO — Suivi & Gestion Projets  (v3.12.2)
+   PHANT STUDIO — Suivi & Gestion Projets  (v3.13.0)
    Données : localStorage (cet appareil) + data.json dans un dépôt
    GitHub PRIVÉ (synchronisation entre appareils).
    ===================================================================== */
@@ -186,7 +186,7 @@ const ACTIONS = {
     openManualSessionForProject, addStep, deleteStep, deleteLink, setProjectFilter,
     editClient, deleteClient, loadSite, toggleSiteTodo, deleteSiteTodo,
     // champs (change / input)
-    linkRdv, insertFiche, openCondense, copyCondense, attachRdv, unlinkRdv, saveBrief, renderProjects, renderClients, renderStats, renderSessions, saveMonthlyGoal,
+    linkRdv, insertFiche, openCondense, copyCondense, attachRdv, unlinkRdv, saveBrief, saveBriefPart, renderProjects, renderClients, renderStats, renderSessions, saveMonthlyGoal,
     toggleBudgetInput, importBackupJSON, onProjectClientChange, toggleStep, renameStep, setStepDate,
     // formulaires (submit)
     saveManualSession, saveClient, saveProject, handleLoginSubmit, handleAuthSubmit, addLink, addSiteTodo, addJournal, saveJournalEdit
@@ -1654,9 +1654,8 @@ function insertQuestionnaire(pid, key) {
     const p = getProject(pid), q = QUESTIONNAIRES[key];
     if (!p || !q) return;
     p.description = [p.description, q.text].filter(Boolean).join('\n\n');
+    briefJustAdded = `${pid}|${q.text.split('\n')[0]}`;
     commitChange();
-    const el = document.getElementById('brief-' + pid);
-    if (el) el.focus({ preventScroll: true });
 }
 
 // Fiches techniques à remplir seul après le RDV : « À décider » = vrais choix, « Règles » = repères solides.
@@ -1699,9 +1698,10 @@ function ficheText(key, withCommon = true) {
 function insertFiche(pid, key) {
     const p = getProject(pid);
     if (!p || !FICHES[key]) return;
-    p.description = [p.description, ficheText(key, !(p.description || '').includes('FICHE TECHNIQUE'))].filter(Boolean).join('\n\n');
+    const t = ficheText(key, !(p.description || '').includes('FICHE TECHNIQUE'));
+    p.description = [p.description, t].filter(Boolean).join('\n\n');
+    briefJustAdded = `${pid}|${t.split('\n')[0]}`;
     commitChange();
-    document.getElementById('brief-' + pid)?.focus({ preventScroll: true });
 }
 function saveBrief(pid, value) {
     const p = getProject(pid);
@@ -2084,16 +2084,60 @@ function renderProjectDetail(projectId) {
 
 function startTimerForProject(pid) { startTimer(pid); }
 
+// Le Brief reste un seul texte (p.description), affiché en blocs : notes libres, puis un bloc repliable
+// par questionnaire ou fiche. Les règles d'une fiche sont en lecture seule, hors du champ à remplir.
+const BRIEF_HEAD = /^(QUESTIONNAIRE|FICHE TECHNIQUE) /;
+function briefSections(text) {
+    const secs = [{ head: '', lines: [] }];
+    (text || '').split('\n').forEach(l => BRIEF_HEAD.test(l.trim()) ? secs.push({ head: l.trim(), lines: [] }) : secs[secs.length - 1].lines.push(l));
+    return secs.map(x => {
+        const r = x.head.startsWith('FICHE') ? x.lines.findIndex(l => l.trim() === 'Règles') : -1;
+        return { head: x.head, body: (r < 0 ? x.lines : x.lines.slice(0, r)).join('\n').trim(), rules: r < 0 ? [] : x.lines.slice(r).map(l => l.trim()).filter(Boolean) };
+    });
+}
+function joinBrief(secs) {
+    return secs.map(x => [x.head, x.body, ...x.rules].filter(Boolean).join('\n')).filter(Boolean).join('\n\n');
+}
+function saveBriefPart(pid, i, value) {
+    const p = getProject(pid);
+    if (!p) return;
+    const secs = briefSections(p.description);
+    if (!secs[i]) return;
+    secs[i].body = value.trim();
+    p.description = joinBrief(secs);
+    const c = document.querySelector(`[data-change="saveBriefPart"][data-id="${CSS.escape(pid)}"][data-arg="${i}"]`)?.parentElement.querySelector('.brief-count');
+    if (c) c.textContent = briefCount(secs[i].body);
+    commitChange({ skipDetail: true });
+}
+let briefJustAdded = '';
+function briefCount(body) {
+    const q = body.split('\n').filter(l => l.includes(':')), n = q.filter(l => !/:\s*$/.test(l)).length;
+    return q.length ? `${n}/${q.length} rempli${n > 1 ? 's' : ''}` : '';
+}
+function briefRows(text) { return Math.min(24, Math.max(3, text.split('\n').reduce((n, l) => n + Math.ceil((l.length || 1) / 55), 1))); }
 function briefHtml(p) {
     const pid = escapeHtml(p.id), text = p.description || '';
     const qs = p.types.filter(t => QUESTIONNAIRES[t] && !text.includes(QUESTIONNAIRES[t].text.split('\n')[0]));
+    const secs = briefSections(text);
+    const blocks = secs.map((x, i) => {
+        if (!x.head) return `<textarea id="brief-${pid}" data-change="saveBriefPart" data-id="${pid}" data-arg="0" rows="${briefRows(x.body)}" class="field" aria-label="Notes libres du brief" placeholder="Ce que veut le client, ses contraintes, en quelques mots…">${escapeHtml(x.body)}</textarea>`;
+        const key = `${p.id}|${x.head}`;
+        const open = briefJustAdded ? briefJustAdded === key : document.querySelector(`details[data-brief-sec="${CSS.escape(key)}"]`)?.open;
+        const title = x.head.charAt(0) + x.head.slice(1).toLowerCase();
+        return `<details class="brief-block" data-brief-sec="${escapeHtml(key)}" ${open ? 'open' : ''}>
+            <summary class="brief-summary"><span>${escapeHtml(title)}</span><span class="brief-count">${briefCount(x.body)}</span></summary>
+            <textarea data-change="saveBriefPart" data-id="${pid}" data-arg="${i}" rows="${briefRows(x.body)}" class="field" aria-label="${escapeHtml(title)}">${escapeHtml(x.body)}</textarea>
+            ${x.rules.length ? `<details class="brief-rules"><summary>Règles à garder en tête (${x.rules.filter(l => l.startsWith('• ')).length})</summary><ul>${x.rules.filter(l => l !== 'Règles').map(l => `<li>${escapeHtml(l.replace(/^• /, ''))}</li>`).join('')}</ul></details>` : ''}
+        </details>`;
+    });
+    briefJustAdded = '';
     return `<section class="sheet-section">
         <div class="flex flex-wrap items-center justify-between gap-2">
             <h4 class="sheet-section-title"><label for="brief-${pid}">Brief</label></h4>
             <span class="flex flex-wrap gap-2">${qs.map(t => `<button type="button" data-action="insertQuestionnaire" data-id="${pid}" data-arg="${t}" class="btn btn-sm"><i data-lucide="list-checks" aria-hidden="true"></i> Questionnaire ${escapeHtml(QUESTIONNAIRES[t].label)}</button>`).join('')}
                 <select data-change="insertFiche" data-id="${pid}" data-with-value class="field field-inline min-h-[40px] py-1" aria-label="Ajouter une fiche technique au brief"><option value="">Fiche technique…</option>${Object.entries(FICHES).map(([k, f]) => `<option value="${k}">${escapeHtml(f.label)}</option>`).join('')}</select></span>
         </div>
-        <textarea id="brief-${pid}" data-change="saveBrief" data-id="${pid}" rows="${Math.min(24, Math.max(4, text.split('\n').reduce((n, l) => n + Math.ceil((l.length || 1) / 55), 1)))}" class="field" placeholder="Ce que veut le client, ses contraintes, ses réponses au questionnaire…">${escapeHtml(text)}</textarea>
+        ${blocks.join('')}
     </section>`;
 }
 
