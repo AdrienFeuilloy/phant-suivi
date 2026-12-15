@@ -1,7 +1,7 @@
 'use strict';
 
 /* =====================================================================
-   PHANT STUDIO — Suivi & Gestion Projets  (v3.12.0)
+   PHANT STUDIO — Suivi & Gestion Projets  (v3.12.1)
    Données : localStorage (cet appareil) + data.json dans un dépôt
    GitHub PRIVÉ (synchronisation entre appareils).
    ===================================================================== */
@@ -1691,14 +1691,15 @@ const FICHES = {
         rules: ['Partir du gabarit exact : 1re, dos, 4e, plus rabats ou zones de collage.', 'Ne jamais reprendre le fond perdu d’un autre fournisseur (KDP : 3,2 mm).', 'Zones de sécurité propres au dos, aux plis et au code-barres (KDP : texte sur le dos dès 79 pages).', 'Face avant : 2 à 3 niveaux ; tester à taille réelle puis à 120 px de large.', 'Titre sur image : contraste vérifié sur toutes les zones traversées.', '4e de couverture : 10 à 12 pt ; couper le résumé avant de réduire le texte.', '2 épreuves : maquette papier montée et vignette écran.'],
         piege: 'Finir la face avant sans connaître le dos, les plis et la place du code-barres.' }
 };
-function ficheText(key) {
-    const f = FICHES[key], decide = [...FICHE_COMMUNE.decide, ...f.decide], rules = [...FICHE_COMMUNE.rules, ...f.rules];
+// withCommon = false : le tronc commun est déjà dans le brief (2e fiche du même projet), on ne le répète pas
+function ficheText(key, withCommon = true) {
+    const f = FICHES[key], decide = [...(withCommon ? FICHE_COMMUNE.decide : []), ...f.decide], rules = [...(withCommon ? FICHE_COMMUNE.rules : []), ...f.rules];
     return `FICHE TECHNIQUE ${f.label.toUpperCase()}\nÀ décider\n${decide.map(d => d + ' :').join('\n')}\nRègles\n${rules.map(r => '• ' + r).join('\n')}\nPiège : ${f.piege}`;
 }
 function insertFiche(pid, key) {
     const p = getProject(pid);
     if (!p || !FICHES[key]) return;
-    p.description = [p.description, ficheText(key)].filter(Boolean).join('\n\n');
+    p.description = [p.description, ficheText(key, !(p.description || '').includes('FICHE TECHNIQUE'))].filter(Boolean).join('\n\n');
     commitChange();
     document.getElementById('brief-' + pid)?.focus({ preventScroll: true });
 }
@@ -1748,8 +1749,7 @@ function journalEntryHtml(p, e) {
             ${r.d ? `<p class="m-0 text-sm muted whitespace-pre-line line-clamp-6">${escapeHtml(r.d)}</p>` : ''}
             ${docs ? `<p class="m-0 text-sm">${docs}</p>` : ''}
             ${editingJournal === key ? journalEditHtml(p.id, key, note, 'Notes de réunion')
-                : note ? `<p class="m-0 whitespace-pre-line">${escapeHtml(note)}</p><button type="button" data-action="editJournal" data-id="${escapeHtml(key)}" class="link justify-self-start">Modifier la note</button>`
-                : `<span class="flex flex-wrap gap-2"><button type="button" data-action="startRdv" data-id="${escapeHtml(r.id)}" class="btn btn-sm btn-primary"><i data-lucide="play" aria-hidden="true"></i> Démarrer le RDV</button><button type="button" data-action="editJournal" data-id="${escapeHtml(key)}" class="btn btn-sm">Écrire la note</button></span>`}
+                : `${note ? `<p class="m-0 whitespace-pre-line">${escapeHtml(note)}</p>` : ''}<span class="flex flex-wrap gap-2">${r.s.slice(0, 10) >= todayLocal() && !(timerState.startedAt && timerState.projectId === p.id) ? `<button type="button" data-action="startRdv" data-id="${escapeHtml(r.id)}" class="btn btn-sm btn-primary"><i data-lucide="play" aria-hidden="true"></i> Démarrer le RDV</button>` : ''}<button type="button" data-action="editJournal" data-id="${escapeHtml(key)}" class="btn btn-sm">${note ? 'Modifier la note' : 'Écrire la note'}</button></span>`}
         </div>`;
     }
     const s = e.s;
