@@ -1,7 +1,7 @@
 'use strict';
 
 /* =====================================================================
-   PHANT STUDIO — Suivi & Gestion Projets  (v3.13.0)
+   PHANT STUDIO — Suivi & Gestion Projets  (v3.14.0)
    Données : localStorage (cet appareil) + data.json dans un dépôt
    GitHub PRIVÉ (synchronisation entre appareils).
    ===================================================================== */
@@ -177,6 +177,7 @@ function refreshIcons() {
    (+ data-id, data-arg, data-arg2) ; seuls les noms listés ici répondent.
    --------------------------------------------------------------------- */
 const ACTIONS = {
+    grilleGenSubmit, grilleGenPreset, grilleGenRender,
     switchTab, openConfigModal, exportDataCSV, quickStartTimer, toggleTimerPause, stopTimer, pauseTimer,
     discardTimer, fixForgottenTimer, openSessionsModal, insertQuestionnaire, editJournal, cancelJournalEdit, deleteJournal, startRdv,
     openProjectModal, exportICS, openRdv, copyRdvLink, changeCalendarMonth, openClientModal, closeModal, clearSessionFilters,
@@ -996,6 +997,48 @@ function tabFromHash() {
     return Object.keys(TAB_SLUGS).find(k => TAB_SLUGS[k] === slug) || 'dashboard';
 }
 
+// Générateur de grille : même structure que les SVG de gabarits/ (unités en mm, calques nommés).
+let genUrl = '';
+function grilleGenSubmit(e) { e.preventDefault(); }
+function grilleGenPreset(v) {
+    if (!v) return;
+    ['w', 'h', 'margin', 'cols', 'rows', 'gutter'].forEach((k, i) => { document.getElementById('gen-' + k).value = v.split(',')[i]; });
+    grilleGenRender();
+}
+function grilleGenRender() {
+    const n = (k) => parseFloat(document.getElementById('gen-' + k).value);
+    const [w, h, bl, m, cols, rows, g] = ['w', 'h', 'bleed', 'margin', 'cols', 'rows', 'gutter'].map(n);
+    const info = document.getElementById('gen-info');
+    const dl = document.getElementById('gen-dl');
+    const uw = w - 2 * m, uh = h - 2 * m;
+    const cw = (uw - (cols - 1) * g) / cols, rh = (uh - (rows - 1) * g) / rows;
+    const ok = [w, h, cols, rows].every(x => x > 0) && [bl, m, g].every(x => x >= 0) && Number.isInteger(cols) && Number.isInteger(rows) && cw > 0 && rh > 0;
+    if (!ok) { info.textContent = 'Valeurs impossibles : marges ou gouttières trop grandes pour ce format.'; dl.classList.add('hidden'); return; }
+    dl.classList.remove('hidden');
+    const f = (x) => +x.toFixed(3);
+    const W = w + 2 * bl, H = h + 2 * bl, x0 = bl + m, y0 = bl + m;
+    const col = Array.from({ length: cols }, (_, i) => `<rect x="${f(x0 + i * (cw + g))}" y="${f(y0)}" width="${f(cw)}" height="${f(uh)}"/>`).join('\n');
+    const row = Array.from({ length: rows }, (_, i) => `<rect x="${f(x0)}" y="${f(y0 + i * (rh + g))}" width="${f(uw)}" height="${f(rh)}"/>`).join('\n');
+    const desc = `Format fini ${f(w)} x ${f(h)} mm, fond perdu ${f(bl)} mm, marges ${f(m)} mm, ${cols} colonnes x ${rows} rangees, gouttiere ${f(g)} mm. Colonne ${cw.toFixed(2)} mm, rangee ${rh.toFixed(2)} mm.`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${f(W)}mm" height="${f(H)}mm" viewBox="0 0 ${f(W)} ${f(H)}">
+<title>Gabarit de grille ${f(w)} x ${f(h)} mm</title>
+<desc>${desc}</desc>
+<g id="fond-perdu"><rect x="0" y="0" width="${f(W)}" height="${f(H)}" fill="none" stroke="#E8724C" stroke-width="0.2" stroke-dasharray="2 1"/></g>
+<g id="format-fini"><rect x="${f(bl)}" y="${f(bl)}" width="${f(w)}" height="${f(h)}" fill="none" stroke="#150C1B" stroke-width="0.25"/></g>
+<g id="marges"><rect x="${f(x0)}" y="${f(y0)}" width="${f(uw)}" height="${f(uh)}" fill="none" stroke="#A12950" stroke-width="0.25"/></g>
+<g id="colonnes" fill="#02968A" fill-opacity="0.12" stroke="#02968A" stroke-width="0.15">
+${col}
+</g><g id="rangees" fill="none" stroke="#2B0263" stroke-width="0.15" stroke-dasharray="1.5 1">
+${row}
+</g></svg>`;
+    if (genUrl) URL.revokeObjectURL(genUrl);
+    genUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+    document.getElementById('gen-prev').src = genUrl;
+    dl.href = genUrl;
+    dl.download = `gabarit-grille-${f(w)}x${f(h)}.svg`;
+    info.textContent = `${desc} Zone utile ${f(uw)} × ${f(uh)} mm.`;
+}
+
 function switchTab(tabId) {
     if (!(tabId in TAB_SLUGS)) tabId = 'dashboard';
     const panel = document.getElementById(`tab-${tabId}`);
@@ -1012,6 +1055,7 @@ function switchTab(tabId) {
     }
     if (wasHidden) window.scrollTo({ top: 0 });
     if (tabId === 'site' && wasHidden) loadSite();
+    if (tabId === 'gabarits' && wasHidden) grilleGenRender();
     refreshIcons();
 }
 window.addEventListener('hashchange', routeHash);

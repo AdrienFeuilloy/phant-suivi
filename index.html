@@ -25,7 +25,7 @@
     <header class="masthead">
         <div class="masthead-in">
             <div class="min-w-0">
-                <h1 class="wordmark m-0">PHANT STUDIO <span class="version">v3.13.0</span></h1>
+                <h1 class="wordmark m-0">PHANT STUDIO <span class="version">v3.14.0</span></h1>
                 <div class="brand-sub">
                     <span id="sync-status-badge" class="sync sync-warning" role="status">Local uniquement</span>
                     <span class="tagline hidden lg:inline">Chaque création en fait rêver d’autres.</span>
@@ -317,6 +317,35 @@
                         <a href="gabarits/web-mobile-390x844.svg" download class="link">Télécharger</a>
                     </div>
                 </div>
+            </section>
+            <section class="panel" aria-labelledby="gen-title">
+                <div class="ph"><h3 id="gen-title" class="ph-title">Générateur sur mesure</h3></div>
+                <p class="page-sub">Tape le format de l'imprimeur ou du client : le SVG se règle tout seul, mêmes calques que les gabarits ci-dessus.</p>
+                <form id="gen-form" class="grid gap-3" data-submit="grilleGenSubmit" autocomplete="off">
+                    <label for="gen-preset" class="label m-0">Format de départ</label>
+                    <select id="gen-preset" class="field" data-change="grilleGenPreset" data-with-value>
+                        <option value="">Personnalisé</option>
+                        <option value="297,420,20,6,8,8">Affiche A3</option>
+                        <option value="500,700,30,6,9,12">Affiche 50 × 70</option>
+                        <option value="700,1000,40,8,12,16">Affiche 70 × 100</option>
+                        <option value="85,55,5,4,3,3">Carte de visite</option>
+                        <option value="148,210,10,4,6,4">Flyer A5</option>
+                        <option value="105,148,10,4,6,4">Faire-part A6</option>
+                        <option value="140,140,12,4,4,5">Faire-part carré</option>
+                    </select>
+                    <div class="grid grid-cols-2 gap-3">
+                        <label class="label m-0">Largeur (mm)<input type="number" id="gen-w" class="field" value="148" min="1" step="any" data-input="grilleGenRender"></label>
+                        <label class="label m-0">Hauteur (mm)<input type="number" id="gen-h" class="field" value="210" min="1" step="any" data-input="grilleGenRender"></label>
+                        <label class="label m-0">Fond perdu (mm)<input type="number" id="gen-bleed" class="field" value="3" min="0" step="any" data-input="grilleGenRender"></label>
+                        <label class="label m-0">Marges (mm)<input type="number" id="gen-margin" class="field" value="10" min="0" step="any" data-input="grilleGenRender"></label>
+                        <label class="label m-0">Colonnes<input type="number" id="gen-cols" class="field" value="4" min="1" max="24" step="1" data-input="grilleGenRender"></label>
+                        <label class="label m-0">Rangées<input type="number" id="gen-rows" class="field" value="6" min="1" max="24" step="1" data-input="grilleGenRender"></label>
+                        <label class="label m-0">Gouttière (mm)<input type="number" id="gen-gutter" class="field" value="4" min="0" step="any" data-input="grilleGenRender"></label>
+                    </div>
+                    <p id="gen-info" class="page-sub" role="status"></p>
+                    <img id="gen-prev" alt="Aperçu de la grille générée" class="gen-prev">
+                    <a id="gen-dl" class="link" download="gabarit-grille.svg" href="#">Télécharger le SVG</a>
+                </form>
             </section>
         </section>
 

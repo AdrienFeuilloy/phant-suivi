@@ -5,7 +5,7 @@ Appli web installable (téléphone et ordinateur) pour suivre les projets de Pha
 Site statique (HTML, CSS, JavaScript), sans outil de compilation, hébergé sur GitHub Pages : https://adrienfeuilloy.github.io/phant-suivi/
 
 ## Les onglets
-Tableau de bord (avec le chrono), Projets, Planning, Clients, Stats, Gabarits (grilles de composition à télécharger en SVG), Site (pages en ligne ou en travail, liste « Avant le lancement », derniers changements ; lecture seule).
+Tableau de bord (avec le chrono), Projets, Planning, Clients, Stats, Gabarits (grilles de composition à télécharger en SVG, plus un générateur sur mesure : format, fond perdu, marges, colonnes, rangées, gouttière → SVG aux mêmes calques), Site (pages en ligne ou en travail, liste « Avant le lancement », derniers changements ; lecture seule).
 
 ## La fiche projet
 Trois zones : **Brief** (ce que veut le client ; boutons pour insérer le questionnaire de chaque type), **Étapes** (une liste par type coché, tuiles à glisser par la poignée, au clavier avec les flèches) et **Journal** (une seule chronologie : notes libres `journal`, notes de RDV `rdvNotes`, notes de session). Un projet peut avoir plusieurs types (`types` ; `type` garde le premier pour les automates). L'ancien carnet (`notes`) est repris une fois comme première note du journal et reste dans `data.json`. « Démarrer le RDV » lance le chrono et ouvre la note du RDV.

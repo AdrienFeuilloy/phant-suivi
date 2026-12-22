@@ -407,6 +407,7 @@ details > summary::-webkit-details-marker { display: none; }
 
 /* Onglet Gabarits : aperçu avant téléchargement */
 .row-gab { grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center; }
+.gen-prev { width: 100%; max-width: 280px; max-height: 320px; object-fit: contain; background: #fff; border: 1px solid var(--filet); }
 .gab-prev { width: 64px; height: 64px; object-fit: contain; background: #fff; border: 1px solid var(--filet); }
 .row-gab .why { color: var(--encre); font-size: 14px; margin-top: 2px; }
 
