@@ -1,7 +1,7 @@
 'use strict';
 
 /* =====================================================================
-   PHANT STUDIO — Suivi & Gestion Projets  (v3.14.0)
+   PHANT STUDIO — Suivi & Gestion Projets  (v3.15.0)
    Données : localStorage (cet appareil) + data.json dans un dépôt
    GitHub PRIVÉ (synchronisation entre appareils).
    ===================================================================== */
@@ -25,6 +25,10 @@ const STATUSES = ['Premier contact', 'Devis envoyé', 'En cours', 'En pause', 'L
 const CLOSED = ['Terminé', 'Sans suite'];            // hors des projets actifs
 const DELIVERED = ['Livré', 'Terminé', 'Sans suite']; // plus d'alerte de deadline ni d'étape en retard
 const PAYMENT_FOLLOWUP_DAYS = 15;
+const DEPOSIT_PCT = 40;
+// Libellé affiché (la valeur enregistrée ne change pas : des automates la lisent)
+const STATUS_LABEL = { 'Livré': 'Livré · solde attendu', 'Terminé': 'Terminé · payé' };
+const statusLabel = s => STATUS_LABEL[s] || s;
 
 const PROJECT_TYPES = {
     mariage: {
@@ -185,6 +189,7 @@ const ACTIONS = {
     editProject, deleteProject, cancelClientModal, cancelProjectModal, suggestBudgetFromPrice, openLoginSetup, openVersionsModal,
     exportBackupJSON, logout, logoutAll, restoreVersion, openProjectDetailModal, editSession, deleteSession, startTimerForProject,
     openManualSessionForProject, addStep, deleteStep, deleteLink, setProjectFilter,
+    onQuickProjectChange, showActiveProjects, newClientFromProject, setPaid,
     editClient, deleteClient, loadSite, toggleSiteTodo, deleteSiteTodo,
     // champs (change / input)
     linkRdv, insertFiche, openCondense, copyCondense, attachRdv, unlinkRdv, saveBrief, saveBriefPart, renderProjects, renderClients, renderStats, renderSessions, saveMonthlyGoal,
@@ -362,7 +367,7 @@ function fillStaticSelects() {
     document.getElementById('project-types').innerHTML = Object.entries(PROJECT_TYPES)
         .map(([k, t]) => `<label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="ptype" value="${k}" class="check"> ${escapeHtml(t.label)}</label>`).join('');
     document.getElementById('project-status').innerHTML = STATUSES
-        .map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
+        .map(s => `<option value="${escapeHtml(s)}">${escapeHtml(statusLabel(s))}</option>`).join('');
 }
 
 /* ---------------------------------------------------------------------
@@ -1169,7 +1174,7 @@ function deadlineBadge(p) {
 
 const STATUS_CLASS = { 'Premier contact': 'st-contact', 'Devis envoyé': 'st-devis', 'En cours': 'st-cours', 'En pause': 'st-pause', 'Livré': 'st-livre', 'Terminé': 'st-fini', 'Sans suite': 'st-sans' };
 function statusBadge(status) {
-    return `<span class="st ${STATUS_CLASS[status] || 'st-pause'}">${escapeHtml(status)}</span>`;
+    return `<span class="st ${STATUS_CLASS[status] || 'st-pause'}">${escapeHtml(statusLabel(status))}</span>`;
 }
 
 /* ---------------------------------------------------------------------
@@ -1191,7 +1196,7 @@ function computeAlerts() {
     }
 
     appData.projects.forEach(p => {
-        if (p.status === 'Livré') {
+        if (p.status === 'Livré' && !p.balancePaidAt) {
             const since = (p.statusChangedAt || '').slice(0, 10), n = since ? daysBetween(since, today) : 0;
             if (n >= PAYMENT_FOLLOWUP_DAYS) alerts.push({ level: 'info', when: `${n} j`, title: 'Solde à vérifier', sub: `${p.name} · livré il y a ${n} j`, act: 'openProjectDetailModal', id: p.id, sort: 40 });
         }
@@ -1202,7 +1207,7 @@ function computeAlerts() {
         }
         const pct = budgetPct(p);
         if (pct !== null && pct >= 80) {
-            alerts.push({ level: pct > 100 ? 'late' : 'soon', when: `${pct} %`, title: pct > 100 ? 'Budget d’heures dépassé' : 'Budget d’heures presque atteint', sub: p.name, act: 'openProjectDetailModal', id: p.id, sort: 100 - pct });
+            alerts.push({ level: pct > 100 ? 'late' : 'soon', when: `${pct} %`, title: pct > 100 ? 'Budget d’heures dépassé' : 'Budget d’heures presque atteint', sub: `${p.name} · ${formatHours(projectSecs(p.id))} sur ${p.hourBudget} h`, act: 'openProjectDetailModal', id: p.id, sort: 100 - pct });
         }
         const late = lateSteps(p);
         if (late.length) {
@@ -1212,7 +1217,7 @@ function computeAlerts() {
             const since = (p.statusChangedAt || projectCreatedAt(p) || '').slice(0, 10);
             const n = since ? daysBetween(since, today) : 0;
             if (since && n >= QUOTE_FOLLOWUP_DAYS) {
-                alerts.push({ level: 'info', when: 'Auj.', title: 'Relancer le devis', sub: `${p.name} · envoyé il y a ${n} j`, act: 'openProjectDetailModal', id: p.id, sort: 50 });
+                alerts.push({ level: 'info', when: `${n} j`, title: 'Relancer le devis', sub: `${p.name} · devis envoyé il y a ${n} j`, act: 'openProjectDetailModal', id: p.id, sort: 50 });
             }
         }
     });
@@ -1274,8 +1279,9 @@ function renderDashboard() {
     // RDV d'aujourd'hui et de demain, en tête : un clic ouvre leur note
     const rdvNear = rdvEvents().filter(e => e.date >= today && e.date <= addDaysIso(today, 1)).sort((a, b) => a.r.s.localeCompare(b.r.s));
     document.getElementById('dash-alert-count').innerText = (alerts.length + rdvNear.length) || '';
-    document.getElementById('dash-alerts').innerHTML = rdvNear.map(rdvRowHtml).join('') +
-        (alerts.length || rdvNear.length ? alerts.map(alertRowHtml).join('') : '<p class="empty"><strong>Rien à signaler.</strong>Pas de retard, pas de devis à relancer.</p>') +
+    document.getElementById('dash-alerts').innerHTML =
+        (rdvNear.length ? '<div class="row-sub border-t-0">Rendez-vous aujourd’hui et demain</div>' + rdvNear.map(rdvRowHtml).join('') : '') +
+        (alerts.length ? (rdvNear.length ? '<div class="row-sub">À traiter</div>' : '') + alerts.map(alertRowHtml).join('') : rdvNear.length ? '' : '<p class="empty"><strong>Rien à signaler.</strong>Pas de retard, pas de devis à relancer.</p>') +
         (upcoming.length ? '<div class="row-sub">À venir</div>' + upcoming.map(e => alertRowHtml({
             level: 'info', when: daysTag(daysBetween(today, e.date)),
             title: e.kind === 'deadline' ? 'Deadline' : e.label,
@@ -1380,10 +1386,11 @@ function renderPlanning() {
     const rdvSoon = rdvs.filter(e => e.date >= today && e.date <= limit);
     const rdvFree = rdvs.filter(e => e.date >= addDaysIso(today, -30) && !rdvProjectId(e.r));
     document.getElementById('planning-upcoming').innerHTML =
+        (rdvFree.length ? `<div class="row-sub border-t-0">RDV à rattacher à un projet</div>${rdvFree.map(e => rdvLinkHtml(e.r)).join('')}<div class="row-sub">Les 30 prochains jours</div>` : '') +
         (rdvSoon.length ? `<div class="row-sub border-t-0">Rendez-vous</div>${rdvSoon.map(rdvRowHtml).join('')}${upcoming.length || late.length ? '<div class="row-sub">Étapes et deadlines</div>' : ''}` : '') +
         (late.length ? `<div class="row-sub border-t-0">En retard</div>${late.map(eventLineHtml).join('')}<div class="row-sub">À venir</div>` : '') +
         (upcoming.length ? upcoming.map(eventLineHtml).join('') : rdvSoon.length ? '' : '<p class="empty"><strong>Rien de prévu.</strong>Ajoutez des dates aux étapes depuis la fiche d’un projet.</p>') +
-        (rdvFree.length ? `<div class="row-sub">RDV à rattacher à un projet</div>${rdvFree.map(e => rdvLinkHtml(e.r)).join('')}` : '');
+        '';
 }
 
 /* ---------------------------------------------------------------------
@@ -1555,7 +1562,7 @@ function refreshTimerDisplay() {
 function toggleTimerPause() { if (timerState.startedAt) pauseTimer(); else startTimer(); }
 
 // Lance (ou reprend) le chrono. Étape = étape en cours du projet, modifiable à l'enregistrement.
-function startTimer(projId = timerState.projectId, { category } = {}) {
+function startTimer(projId = timerState.projectId, { category, stepId } = {}) {
     const p = getProject(projId);
     if (!p) { alert('Choisis d\'abord un projet.'); return false; }
     if (timerState.startedAt && timerState.projectId === projId) return true;
@@ -1565,7 +1572,7 @@ function startTimer(projId = timerState.projectId, { category } = {}) {
     }
     if (!timerElapsed()) {
         timerState.projectId = projId;
-        timerState.stepId = (currentStep(p) || {}).id || '';
+        timerState.stepId = stepId !== undefined ? stepId : (currentStep(p) || {}).id || '';
         timerState.category = category || 'Production';
         timerState.notes = '';
     }
@@ -1617,7 +1624,9 @@ function stopTimer() {
     commitChange();
     resetTimerState();
     openManualSessionModal(id);
-    document.getElementById('manual-session-modal-title').innerText = 'Session enregistrée : une note ?';
+    document.getElementById('manual-session-modal-title').innerText = 'Session enregistrée ✓ Une note ?';
+    document.getElementById('manual-save-btn').innerText = 'Ajouter la note';
+    document.getElementById('manual-cancel-btn').innerText = 'Fermer sans note';
 }
 
 function discardTimer() {
@@ -1635,7 +1644,15 @@ function resetTimerState() {
 function quickStartTimer() {
     const projId = document.getElementById('quick-project-select').value;
     if (!projId) { alert('Choisis d\'abord un projet dans la liste.'); return; }
-    startTimer(projId);
+    startTimer(projId, { category: document.getElementById('quick-category').value.trim() || 'Production', stepId: document.getElementById('quick-step-id').value });
+}
+
+// Choix du projet : propose son étape en cours (modifiable) et la catégorie
+function onQuickProjectChange() {
+    const pid = document.getElementById('quick-project-select').value;
+    const p = getProject(pid);
+    document.getElementById('quick-extra').classList.toggle('hidden', !p);
+    if (p) fillStepSelect('quick', pid, (currentStep(p) || {}).id);
 }
 
 /* ---------------------------------------------------------------------
@@ -1953,6 +1970,8 @@ function deleteSession(id) {
 
 function openManualSessionModal(sessionId = null) {
     populateSelects();
+    document.getElementById('manual-save-btn').innerText = 'Enregistrer';
+    document.getElementById('manual-cancel-btn').innerText = 'Annuler';
     if (sessionId) {
         const s = appData.sessions.find(item => item.id === sessionId);
         if (!s) return;
@@ -2073,7 +2092,6 @@ function renderProjectDetail(projectId) {
             <div class="panel pb grid gap-2 content-start text-[15px] bg-[#F7F1E9]">
                 <p class="m-0"><span class="label inline">Client</span><br>${client ? escapeHtml(clientName(client)) + (client.company ? ' · ' + escapeHtml(client.company) : '') : 'Inconnu'}</p>
                 ${client && (client.email || client.phone) ? `<p class="m-0 text-sm">${client.email ? `<a class="underline" href="mailto:${escapeHtml(client.email)}">${escapeHtml(client.email)}</a>` : ''}${client.email && client.phone ? ' · ' : ''}${client.phone ? `<a class="underline" href="tel:${escapeHtml(client.phone.replace(/\s/g, ''))}">${escapeHtml(client.phone)}</a>${whatsappHtml(client, p.name)}` : ''}</p>` : ''}
-                ${invoice ? `<a href="${escapeHtml(invoice)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm justify-self-start"><i data-lucide="receipt" aria-hidden="true"></i> Ouvrir le devis / la facture</a>` : ''}
             </div>
             <div class="panel pb grid gap-3 content-start text-[15px] bg-[#F7F1E9]">
                 <div class="flex items-baseline gap-3 flex-wrap"><span class="num text-[40px] leading-none">${formatHours(totalSecs)}</span><span class="muted text-sm">${rate ? `${formatEuro(hours * rate)} à ${rate} €/h` : 'passées sur ce projet'}</span></div>
@@ -2090,6 +2108,8 @@ function renderProjectDetail(projectId) {
             </div>
         </div>
 
+        ${billingHtml(p, hours, rate, invoice)}
+
         ${briefHtml(p)}
 
         <section class="sheet-section">
@@ -2100,25 +2120,25 @@ function renderProjectDetail(projectId) {
 
         ${journalHtml(p)}
 
-        <section class="sheet-section content-start">
-                <h4 class="sheet-section-title">Liens & fichiers</h4>
+        <details class="sheet-section content-start fold" data-fold="links" ${foldOpen.has('links') ? 'open' : ''}>
+                <summary class="sheet-section-title">Liens & fichiers${p.links.length ? ` · ${p.links.length}` : ''}</summary>
                 <div>${linksHtml}</div>
                 <form data-submit="addLink" data-id="${pid}" class="flex flex-wrap gap-2">
                     <input type="text" name="label" placeholder="Nom (ex : Moodboard)" aria-label="Nom du lien" class="field flex-1 min-w-[120px]">
                     <input type="url" name="url" required placeholder="https://…" aria-label="Adresse du lien" class="field flex-1 min-w-[160px]">
                     <button type="submit" class="btn">Ajouter</button>
                 </form>
-        </section>
+        </details>
 
-        <section class="sheet-section">
-            <h4 class="sheet-section-title">Sessions de travail</h4>
+        <details class="sheet-section fold" data-fold="sessions" ${foldOpen.has('sessions') ? 'open' : ''}>
+            <summary class="sheet-section-title">Sessions de travail${projSessions.length ? ` · ${projSessions.length}` : ''}</summary>
             <div class="table-wrap">
                 <table class="table table-stack">
                     <thead><tr><th>Date</th><th>Durée</th><th>Catégorie · étape</th><th class="text-right">Actions</th></tr></thead>
                     <tbody>${sessionRows}</tbody>
                 </table>
             </div>
-        </section>
+        </details>
 
         <div class="sheet-section justify-items-start">
             <button type="button" data-action="deleteProject" data-id="${pid}" class="btn btn-danger"><i data-lucide="trash-2" aria-hidden="true"></i> Supprimer ce projet</button>
@@ -2127,6 +2147,42 @@ function renderProjectDetail(projectId) {
 }
 
 function startTimerForProject(pid) { startTimer(pid); }
+
+// Sections repliées de la fiche : on garde leur état quand la fiche se redessine
+const foldOpen = new Set();
+document.addEventListener('toggle', (e) => {
+    const k = e.target.dataset && e.target.dataset.fold;
+    if (k) { if (e.target.open) foldOpen.add(k); else foldOpen.delete(k); }
+}, true);
+
+// Facturation : acompte, solde, lien du devis ou de la facture
+function billingHtml(p, hours, rate, invoice) {
+    const pid = escapeHtml(p.id);
+    const price = Number(p.price) || 0;
+    const deposit = Math.round(price * DEPOSIT_PCT) / 100;
+    const sum = price > 0
+        ? `Forfait ${formatEuroRound(price)} : acompte ${DEPOSIT_PCT} % = <strong>${formatEuroRound(deposit)}</strong>, solde = <strong>${formatEuroRound(price - deposit)}</strong>.`
+        : `Pas de forfait : facturé à l'heure, soit <strong>${formatEuroRound(hours * rate)}</strong> à ce jour (${rate} €/h). Ajoute un forfait avec « Éditer » pour calculer l'acompte.`;
+    const paid = (kind, label) => {
+        const at = p[kind + 'PaidAt'];
+        return `<label><input type="checkbox" class="check" data-change="setPaid" data-id="${pid}" data-arg="${kind}" ${at ? 'checked' : ''}> ${label}${at ? ` <span class="muted text-sm">(${escapeHtml(formatDateShort(at))})</span>` : ''}</label>`;
+    };
+    return `<section class="sheet-section">
+        <h4 class="sheet-section-title">Facturation</h4>
+        <p class="m-0 text-[15px]">${sum}</p>
+        <div class="pay-row">${paid('deposit', 'Acompte reçu')}${paid('balance', 'Solde reçu')}</div>
+        <p class="hint m-0">« Livré » = fichiers envoyés, solde attendu. Quand tu coches « Solde reçu », le projet passe en « Terminé · payé ».</p>
+        ${invoice ? `<a href="${escapeHtml(invoice)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm justify-self-start"><i data-lucide="receipt" aria-hidden="true"></i> Ouvrir le devis / la facture</a>` : '<p class="hint m-0">Pas de lien devis / facture : ajoute-le avec « Éditer ».</p>'}
+    </section>`;
+}
+
+function setPaid(pid, kind, checked) {
+    const p = getProject(pid);
+    if (!p || !['deposit', 'balance'].includes(kind)) return;
+    p[kind + 'PaidAt'] = checked ? todayLocal() : '';
+    if (kind === 'balance' && checked && p.status === 'Livré') { p.status = 'Terminé'; p.statusChangedAt = new Date().toISOString(); }
+    commitChange();
+}
 
 // Le Brief reste un seul texte (p.description), affiché en blocs : notes libres, puis un bloc repliable
 // par questionnaire ou fiche. Les règles d'une fiche sont en lecture seule, hors du champ à remplir.
@@ -2334,7 +2390,7 @@ function deleteLink(pid, lid) {
 function setProjectFilter(f) { projectStatusFilter = f; renderProjects(); refreshIcons(); }
 
 function renderProjects() {
-    const filters = [['actifs', 'Actifs'], ...STATUSES.map(s => [s, s]), ['fictif', 'Entraînement'], ['tous', 'Tous']];
+    const filters = [['actifs', 'Actifs'], ...STATUSES.map(s => [s, statusLabel(s)]), ['fictif', 'Entraînement'], ['tous', 'Tous']];
     document.getElementById('project-status-filters').innerHTML = filters.map(([k, label]) => {
         const count = k === 'tous' ? appData.projects.length : k === 'actifs'
             ? appData.projects.filter(p => !isClosed(p)).length
@@ -2389,7 +2445,6 @@ function renderProjects() {
                 </button>
                 <div class="card-foot pc-only">
                     <button type="button" data-action="editProject" data-id="${escapeHtml(p.id)}" class="btn btn-sm">Éditer</button>
-                    <button type="button" data-action="deleteProject" data-id="${escapeHtml(p.id)}" class="btn btn-sm btn-danger">Supprimer</button>
                 </div>
             </article>`;
     }).join('');
@@ -2439,6 +2494,8 @@ function openProjectModal(id = null) {
         document.getElementById('project-fictif').checked = false;
     }
     toggleBudgetInput();
+    const pr = id ? getProject(id) : null;
+    document.getElementById('project-money').open = !!(pr && (pr.price || pr.hasBudget));
     openModal('project-modal');
 }
 
@@ -2557,7 +2614,6 @@ function renderClients() {
                 </div>
                 <div class="card-foot">
                     <button type="button" data-action="editClient" data-id="${escapeHtml(c.id)}" class="btn btn-sm">Éditer</button>
-                    <button type="button" data-action="deleteClient" data-id="${escapeHtml(c.id)}" class="btn btn-sm btn-danger">Supprimer</button>
                 </div>
             </article>`;
     }).join('');
@@ -2575,7 +2631,10 @@ function openClientModal(id = null, prefill = null) {
         set('client-email', c.email); set('client-phone', c.phone); set('client-address', c.address);
         set('client-delivery-address', c.deliveryAddress);
         document.getElementById('client-fictif').checked = !!c.fictif;
+        const del = document.getElementById('client-delete-btn');
+        del.dataset.id = c.id; del.classList.remove('hidden');
     } else {
+        document.getElementById('client-delete-btn').classList.add('hidden');
         document.getElementById('client-modal-title').innerText = 'Nouveau client';
         document.getElementById('client-form').reset();
         set('client-id', '');
@@ -2587,7 +2646,12 @@ function openClientModal(id = null, prefill = null) {
     openModal('client-modal');
 }
 
-function cancelClientModal() { closeModal('client-modal'); }
+function cancelClientModal() { clientForProject = false; closeModal('client-modal'); }
+
+// « + Nouveau client » depuis le formulaire projet : le client créé est choisi d'office
+let clientForProject = false;
+function newClientFromProject() { clientForProject = true; openClientModal(); }
+function showActiveProjects() { projectStatusFilter = 'actifs'; switchTab('projects'); renderProjects(); refreshIcons(); }
 
 function saveClient(e) {
     e.preventDefault();
@@ -2609,6 +2673,12 @@ function saveClient(e) {
 
     commitChange();
     closeModal('client-modal');
+    if (clientForProject) {
+        clientForProject = false;
+        populateSelects();
+        document.getElementById('project-client-id').value = clientData.id;
+        onProjectClientChange(clientData.id);
+    }
 }
 
 function editClient(id) { openClientModal(id); }
@@ -2625,6 +2695,7 @@ function deleteClient(id) {
     let msg = `Supprimer le client « ${clientName(c)} » ?`;
     if (projIds.length) msg += `\n\n⚠️ Cela supprimera aussi ses ${projIds.length} projet(s) (avec étapes, liens et notes) et ${nbSessions} session(s) de travail.`;
     if (!confirm(msg)) return;
+    closeModal('client-modal');
 
     appData.clients = appData.clients.filter(x => x.id !== id);
     appData.projects = appData.projects.filter(p => p.clientId !== id);

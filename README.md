@@ -17,6 +17,9 @@ Trois zones : **Brief** (ce que veut le client ; boutons pour insérer le questi
 Dans le Brief, « Fiche technique… » ajoute la fiche d'un support (affiche, flyer ou dépliant, carte de visite, faire-part, logo et identité, pochette ou couverture), à remplir seul après le RDV : « À décider » (les vrais choix) puis « Règles » (repères solides, le gabarit de l'imprimeur prime) et le piège typique. Les règles vivent ici, plus dans Cerveau.
 Le Brief reste un seul texte mais s'affiche en blocs : les notes libres, puis un bloc repliable par questionnaire ou fiche, avec son compteur de réponses (« 3/11 remplis »). Seul le bloc qu'on vient d'ajouter s'ouvre. Dans une fiche, les règles et le piège sont rangés sous « Règles à garder en tête », en lecture seule, hors du champ à remplir.
 
+## Facturation et chrono
+Fiche projet, section **Facturation** : acompte (40 % du forfait) et solde, cases « Acompte reçu » / « Solde reçu » (`depositPaidAt`, `balancePaidAt`), lien du devis ou de la facture. Cocher « Solde reçu » passe un projet « Livré » en « Terminé » et coupe l'alerte « Solde à vérifier ». Chrono : le choix du projet propose l'étape en cours et la catégorie avant de lancer ; à l'arrêt, la session est déjà enregistrée, la fenêtre sert seulement à ajouter une note. Les sections Liens et Sessions de la fiche sont repliées.
+
 ## Statuts et entraînement
 7 statuts : Premier contact, Devis envoyé, En cours, En pause, Livré (fichiers envoyés, solde pas encore vu dans Qonto : alerte « Solde à vérifier » après 15 jours), Terminé, Sans suite. Un client ou un projet coché « Entraînement » s'affiche partout avec son badge pointillé, et n'est exclu que des Stats et du chiffre d'affaires.
 

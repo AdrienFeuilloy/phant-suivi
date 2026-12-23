@@ -25,7 +25,7 @@
     <header class="masthead">
         <div class="masthead-in">
             <div class="min-w-0">
-                <h1 class="wordmark m-0">PHANT STUDIO <span class="version">v3.14.0</span></h1>
+                <h1 class="wordmark m-0">PHANT STUDIO <span class="version">v3.15.0</span></h1>
                 <div class="brand-sub">
                     <span id="sync-status-badge" class="sync sync-warning" role="status">Local uniquement</span>
                     <span class="tagline hidden lg:inline">Chaque création en fait rêver d’autres.</span>
@@ -35,9 +35,9 @@
                 <button id="header-timer-chip" type="button" data-action="switchTab" data-arg="dashboard" class="timer-chip num hidden" aria-label="Chrono en cours, ouvrir le tableau de bord">
                     <span class="reg" aria-hidden="true"></span><span id="header-timer-text">0:00</span>
                 </button>
-                <button type="button" data-action="switchTab" data-arg="site" class="btn btn-ghost btn-icon md:hidden" aria-label="Site"><i data-lucide="globe" aria-hidden="true"></i></button>
-                <button type="button" data-action="switchTab" data-arg="gabarits" class="btn btn-ghost btn-icon md:hidden" aria-label="Gabarits"><i data-lucide="grid-3x3" aria-hidden="true"></i></button>
-                <a href="accueil/" class="btn btn-ghost" aria-label="Accueil">
+                <button type="button" data-action="switchTab" data-arg="site" class="btn btn-ghost btn-icon md:hidden" aria-label="Site" title="Site"><i data-lucide="globe" aria-hidden="true"></i></button>
+                <button type="button" data-action="switchTab" data-arg="gabarits" class="btn btn-ghost btn-icon md:hidden" aria-label="Gabarits" title="Gabarits"><i data-lucide="grid-3x3" aria-hidden="true"></i></button>
+                <a href="accueil/" class="btn btn-ghost" aria-label="Accueil Phant (droplets)" title="Accueil Phant (droplets)">
                     <i data-lucide="house" aria-hidden="true"></i><span class="hidden md:inline">Accueil</span>
                 </a>
                 <button type="button" data-action="openConfigModal" class="btn btn-ghost" aria-label="Réglages et synchronisation">
@@ -54,7 +54,7 @@
     <nav class="tabs" aria-label="Sections">
         <div class="tabs-in">
             <button type="button" data-action="switchTab" data-arg="dashboard" id="btn-tab-dashboard" class="tab" aria-current="page">
-                <i data-lucide="layout-dashboard" aria-hidden="true"></i><span class="l-long">Tableau de bord</span><span class="l-short">Tableau</span>
+                <i data-lucide="layout-dashboard" aria-hidden="true"></i><span class="l-long">Tableau de bord</span><span class="l-short">Chrono</span>
             </button>
             <button type="button" data-action="switchTab" data-arg="projects" id="btn-tab-projects" class="tab">
                 <i data-lucide="folder-kanban" aria-hidden="true"></i><span>Projets</span>
@@ -106,14 +106,24 @@
                         <div id="dash-chrono-idle" class="chrono-idle">
                             <label for="quick-project-select" class="label m-0">Lancer le chrono sur</label>
                             <div class="chrono-idle-row">
-                                <select id="quick-project-select" class="field">
+                                <select id="quick-project-select" class="field" data-change="onQuickProjectChange">
                                     <option value="">-- Sélectionner un projet --</option>
                                 </select>
                                 <button type="button" data-action="quickStartTimer" class="btn btn-primary btn-lg">
                                     <i data-lucide="play" aria-hidden="true"></i> Lancer
                                 </button>
                             </div>
-                            <button type="button" data-action="openSessionsModal" class="link justify-self-start">Historique des sessions</button>
+                            <div id="quick-extra" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div id="quick-step-wrap">
+                                    <label for="quick-step-id" class="label">Étape</label>
+                                    <select id="quick-step-id" class="field"></select>
+                                </div>
+                                <div>
+                                    <label for="quick-category" class="label">Catégorie</label>
+                                    <input type="text" id="quick-category" value="Production" list="category-suggestions" class="field">
+                                </div>
+                            </div>
+                            <button type="button" data-action="openSessionsModal" class="btn btn-sm justify-self-start"><i data-lucide="history" aria-hidden="true"></i> Historique des sessions</button>
                         </div>
                     </section>
 
@@ -139,8 +149,8 @@
                             <div id="dash-month-goal"></div>
                         </div>
                         <div class="pair">
-                            <div><div class="pair-label">Projets en cours</div><div id="dash-active-projects" class="pair-value">0</div></div>
-                            <div><div class="pair-label">Clients</div><div id="dash-total-clients" class="pair-value">0</div></div>
+                            <button type="button" data-action="showActiveProjects" class="pair-btn"><div class="pair-label">Projets en cours</div><div id="dash-active-projects" class="pair-value">0</div></button>
+                            <button type="button" data-action="switchTab" data-arg="clients" class="pair-btn"><div class="pair-label">Clients</div><div id="dash-total-clients" class="pair-value">0</div></button>
                         </div>
                     </section>
                 </div>
@@ -171,7 +181,7 @@
             <div class="page-head">
                 <div>
                     <h2 class="page-title">Planning</h2>
-                    <p class="page-sub">Deadlines des projets et dates des étapes.</p>
+                    <p class="page-sub">Deadlines, étapes et rendez-vous. Ils partent déjà tout seuls vers ton agenda Google « PhantStudio » : le .ics sert seulement à les copier ailleurs.</p>
                 </div>
                 <button type="button" data-action="exportICS" class="btn"><i data-lucide="calendar-plus" aria-hidden="true"></i> Exporter vers mon agenda (.ics)</button>
             </div>
@@ -207,7 +217,7 @@
             <div class="page-head">
                 <div>
                     <h2 class="page-title">Clients</h2>
-                    <p class="page-sub">Coordonnées de facturation et de livraison.</p>
+                    <p class="page-sub">Coordonnées de facturation et de livraison. Pour modifier ou supprimer un client, clique sur « Éditer ».</p>
                 </div>
                 <button type="button" data-action="openClientModal" class="btn btn-primary"><i data-lucide="plus" aria-hidden="true"></i> Nouveau client</button>
             </div>
@@ -391,7 +401,7 @@
                 <section class="panel" aria-labelledby="forfaits-title">
                     <div class="ph"><h3 id="forfaits-title" class="ph-title">Temps réel vs prévu (forfaits)</h3></div>
                     <div class="pb grid gap-3">
-                        <p class="hint m-0">Renseignez le « prix du forfait » d'un projet pour voir combien vous gagnez réellement par heure.</p>
+                        <p class="hint m-0">Renseignez le « prix du forfait » d'un projet pour voir combien vous gagnez réellement par heure. ✓ = au-dessus du taux visé, ↓ = en dessous.</p>
                         <div id="stats-forfaits" class="overflow-x-auto"></div>
                     </div>
                 </section>
@@ -506,15 +516,15 @@
                     </div>
                 </div>
                 <div class="sheet-foot">
-                    <button type="button" data-action="closeModal" data-id="manual-session-modal" class="btn">Annuler</button>
-                    <button type="submit" class="btn btn-primary">Enregistrer</button>
+                    <button type="button" id="manual-cancel-btn" data-action="closeModal" data-id="manual-session-modal" class="btn">Annuler</button>
+                    <button type="submit" id="manual-save-btn" class="btn btn-primary">Enregistrer</button>
                 </div>
             </form>
         </div>
     </div>
 
     <!-- FENÊTRE : CLIENT -->
-    <div id="client-modal" class="modal z-60 hidden" role="dialog" aria-modal="true" aria-labelledby="client-modal-title">
+    <div id="client-modal" class="modal z-70 hidden" role="dialog" aria-modal="true" aria-labelledby="client-modal-title">
         <div class="sheet sheet-md">
             <form id="client-form" data-submit="saveClient">
                 <div class="sheet-head">
@@ -552,7 +562,7 @@
                         <textarea id="client-address" rows="2" class="field"></textarea>
                     </div>
                     <div>
-                        <label for="client-delivery-address" class="label">Adresse de livraison</label>
+                        <label for="client-delivery-address" class="label">Adresse de livraison (si différente)</label>
                         <textarea id="client-delivery-address" rows="2" class="field"></textarea>
                     </div>
                     <label class="flex items-center gap-2 font-semibold text-[15px] cursor-pointer">
@@ -561,6 +571,7 @@
                     </label>
                 </div>
                 <div class="sheet-foot">
+                    <button type="button" id="client-delete-btn" data-action="deleteClient" class="link link-danger grow hidden">Supprimer ce client</button>
                     <button type="button" data-action="cancelClientModal" class="btn">Annuler</button>
                     <button type="submit" class="btn btn-primary">Enregistrer</button>
                 </div>
@@ -588,7 +599,8 @@
                             <select id="project-client-id" required class="field" data-change="onProjectClientChange" data-with-value>
                                 <option value="">-- Sélectionner un client --</option>
                             </select>
-                            <p id="project-no-client-hint" class="hidden err text-[13px] mt-1 mb-0">Créez d'abord un client dans l'onglet « Clients ».</p>
+                            <button type="button" data-action="newClientFromProject" class="link text-[13px]">+ Nouveau client</button>
+                            <p id="project-no-client-hint" class="hidden err text-[13px] mt-1 mb-0">Pas encore de client : clique sur « + Nouveau client ».</p>
                         </div>
                         <fieldset class="m-0 p-0 border-0">
                             <legend class="label">Types (un ou plusieurs)</legend>
@@ -606,8 +618,10 @@
                             <input type="date" id="project-deadline" class="field">
                         </div>
                     </div>
-                    <fieldset class="box-kraft grid gap-3 m-0">
-                        <legend class="label px-1">Temps & prix (optionnels)</legend>
+                    <details id="project-money" class="box-kraft fold m-0">
+                        <summary class="label">Temps & prix (optionnels)</summary>
+                        <div class="grid gap-3 pt-3">
+                        <p class="hint m-0">Forfait : prix fixe pour tout le projet. Taux : ce que tu vises par heure. Budget d'heures : une alerte te prévient quand tu approches.</p>
                         <div class="grid grid-cols-2 gap-4">
                             <div>
                                 <label for="project-hourly-rate" class="label">Taux visé (€/h)</label>
@@ -627,7 +641,8 @@
                             <input type="number" step="0.5" min="0.5" id="project-hour-budget" inputmode="decimal" class="field" value="10">
                             <button type="button" data-action="suggestBudgetFromPrice" class="link text-[13px]">Calculer depuis le forfait et le taux</button>
                         </div>
-                    </fieldset>
+                        </div>
+                    </details>
                     <div>
                         <label for="project-invoice-url" class="label">Lien devis / facture (Qonto, Revolut…)</label>
                         <input type="url" id="project-invoice-url" placeholder="https://…" class="field">
@@ -720,7 +735,7 @@
                         <label for="gh-token-input" class="label">Jeton GitHub (commence par github_pat_)</label>
                         <input type="password" id="gh-token-input" required autocomplete="off" class="field" placeholder="github_pat_…">
                     </div>
-                    <button type="button" data-action="openLoginSetup" class="btn justify-self-start">Activer le login (autre appareil)</button>
+                    <button type="button" data-action="openLoginSetup" class="btn justify-self-start">Créer un identifiant pour mes autres appareils</button>
                     <button type="button" data-action="logoutAll" class="link link-danger justify-self-start">Déconnecter tous les autres appareils</button>
 
                     <div class="sheet-section">
@@ -730,7 +745,6 @@
                             <button type="button" data-action="openVersionsModal" class="btn btn-sm"><i data-lucide="history" aria-hidden="true"></i> Versions GitHub</button>
                             <button type="button" data-action="exportBackupJSON" class="btn btn-sm"><i data-lucide="save" aria-hidden="true"></i> Télécharger</button>
                             <button type="button" data-action="clickInput" data-id="backup-input" class="btn btn-sm"><i data-lucide="upload" aria-hidden="true"></i> Restaurer un fichier</button>
-                            <button type="button" data-action="exportDataCSV" class="btn btn-sm"><i data-lucide="download" aria-hidden="true"></i> Export CSV</button>
                             <input type="file" id="backup-input" accept="application/json,.json" class="hidden" data-change="importBackupJSON" data-with-event>
                         </div>
                     </div>

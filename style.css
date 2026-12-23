@@ -274,8 +274,10 @@ select.field-inline { max-width: 18rem; text-overflow: ellipsis; }
 .ruler.over i.on { background: var(--encre); }
 .ruler-scale { display: flex; justify-content: space-between; margin-top: 4px; font-size: 12px; font-weight: 600; color: var(--gris); font-variant-numeric: tabular-nums; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid var(--encre); }
-.pair > div { padding: 12px 16px; }
-.pair > div + div { border-left: 1px solid var(--encre); }
+.pair > div, .pair > .pair-btn { padding: 12px 16px; }
+.pair > * + * { border-left: 1px solid var(--encre); }
+.pair-btn { background: none; border: 0; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.pair-btn:hover { background: #F0E9DF; }
 .pair-label { font: 700 12px 'Commissioner', sans-serif; letter-spacing: .08em; text-transform: uppercase; color: var(--gris); }
 .pair-value { font-family: 'Changa', sans-serif; font-weight: 700; font-size: 32px; line-height: 1.1; font-variant-numeric: tabular-nums; }
 
@@ -344,6 +346,11 @@ select.field-inline { max-width: 18rem; text-overflow: ellipsis; }
 /* ---------- Fenêtres ---------- */
 .modal { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(21, 12, 27, .55); }
 .modal.z-60 { z-index: 60; }
+.modal.z-70 { z-index: 70; }
+.fold > summary { cursor: pointer; }
+.fold > summary.sheet-section-title { padding: 6px 0; }
+.pay-row { display: flex; flex-wrap: wrap; gap: 8px 24px; }
+.pay-row label { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 15px; cursor: pointer; }
 .sheet {
   width: 100%; max-height: calc(100dvh - 48px); overflow-y: auto; overscroll-behavior: contain;
   background: var(--papier); border: 1px solid var(--encre); border-radius: 2px;
@@ -444,3 +451,5 @@ details > summary::-webkit-details-marker { display: none; }
 .brief-rules > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 600; text-decoration: underline; }
 .brief-rules ul { list-style: disc; padding-left: 1.2rem; margin: 0; }
 .brief-rules li { margin: .2rem 0; }
+.fold > summary.label::after { content: " +"; }
+.fold[open] > summary.label::after { content: " −"; }
