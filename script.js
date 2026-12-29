@@ -1,7 +1,7 @@
 'use strict';
 
 /* =====================================================================
-   PHANT STUDIO — Suivi & Gestion Projets  (v3.16.0)
+   PHANT STUDIO — Suivi & Gestion Projets  (v3.17.0)
    Données : localStorage (cet appareil) + data.json dans un dépôt
    GitHub PRIVÉ (synchronisation entre appareils).
    ===================================================================== */
@@ -15,7 +15,8 @@ const LS = {
     ghRepo: 'phant_gh_repo',
     ghToken: 'phant_gh_token',
     acces: 'phant_acces',
-    kept: 'phant_kept'
+    kept: 'phant_kept',
+    base: 'phant_base' // copie de la dernière synchro, pour fusionner (fusion.js)
 };
 const DEFAULT_RATE = 45;
 const FORGOTTEN_TIMER_SECS = 4 * 3600;
@@ -335,7 +336,11 @@ document.addEventListener('visibilitychange', () => {
         saveDebounce = null;
         pushToGitHub();
     }
-    if (document.visibilityState === 'visible') renderDashboard();
+    if (document.visibilityState === 'visible') {
+        renderDashboard();
+        // Retour sur l'appli : on reprend ce qui a changé ailleurs, sauf si une fenêtre ou un champ est en cours
+        if (isConfigured() && !saving && !saveDebounce && !topModal() && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName)) syncFromGitHub();
+    }
 });
 
 window.addEventListener('beforeunload', (e) => {
@@ -432,17 +437,14 @@ async function fetchRemote() {
     return { exists: true, sha: json.sha, data: normalizeData(safeParse(text, {})) };
 }
 
-// Projets ajoutés ailleurs (bouton Gmail, Cerveau) depuis la dernière synchro : on les garde avant d'écraser le fichier
-function addRemoteNew(remote) {
-    const since = lsGet(LS.lastSynced) || '';
-    if (!since || !remote) return;
-    const have = new Set(appData.projects.map(p => p.id)), cids = new Set(appData.clients.map(c => c.id));
-    const fresh = remote.projects.filter(p => !have.has(p.id) && (p.createdAt || '') > since);
-    if (!fresh.length) return;
-    appData.clients.push(...remote.clients.filter(c => !cids.has(c.id) && fresh.some(p => p.clientId === c.id)));
-    appData.projects.push(...fresh);
+// Reprend ce qui a changé ailleurs (Cerveau, bouton Gmail, autre appareil) sans perdre ce qui a changé ici
+function mergeRemote(remote) {
+    const base = safeParse(lsGet(LS.base), undefined) || (remote.updatedAt && remote.updatedAt === lsGet(LS.lastSynced) ? remote : undefined);
+    const mine = JSON.stringify(appData);
+    appData = normalizeData(fusionner(base && normalizeData(base), appData, remote));
     lsSet(LS.data, JSON.stringify(appData));
-    updateAllViews();
+    lsSet(LS.base, JSON.stringify(remote));
+    if (JSON.stringify(appData) !== mine) updateAllViews();
 }
 
 async function syncFromGitHub() {
@@ -455,30 +457,18 @@ async function syncFromGitHub() {
         fileSha = remote.sha;
 
         const dirty = lsGet(LS.dirty) === '1';
-        const lastSynced = lsGet(LS.lastSynced);
 
-        let keepLocal = false;
-        if (!remote.exists) {
-            keepLocal = true;
-        } else if (!hasContent(remote.data) && hasContent(appData)) {
-            keepLocal = true;
-        } else if (dirty) {
-            const remoteChangedElsewhere = remote.data.updatedAt && remote.data.updatedAt !== lastSynced;
-            keepLocal = remoteChangedElsewhere
-                ? confirm('Attention : des modifications existent à la fois sur CET appareil (pas encore envoyées) ' +
-                    'et dans le cloud (faites depuis un autre appareil).\n\n' +
-                    'OK = garder la version de CET appareil\nAnnuler = garder la version du CLOUD')
-                : true;
-        }
+        const keepLocal = !remote.exists || (!hasContent(remote.data) && hasContent(appData)) || dirty;
 
         if (keepLocal) {
-            if (remote.exists) addRemoteNew(remote.data);
+            if (remote.exists && hasContent(remote.data)) mergeRemote(remote.data);
             if (!appData.updatedAt) appData.updatedAt = new Date().toISOString();
             lsSet(LS.data, JSON.stringify(appData));
             await pushToGitHub();
         } else {
             appData = remote.data;
             lsSet(LS.data, JSON.stringify(appData));
+            lsSet(LS.base, JSON.stringify(appData));
             lsDel(LS.dirty);
             lsSet(LS.lastSynced, appData.updatedAt || '');
             updateAllViews();
@@ -544,6 +534,7 @@ async function pushOnce() {
             const resData = await res.json();
             fileSha = resData.content.sha;
             lsSet(LS.lastSynced, snapshotUpdatedAt || '');
+            lsSet(LS.base, snapshot);
             if (appData.updatedAt === snapshotUpdatedAt) lsDel(LS.dirty);
             updateSyncBadge('success', 'Synchronisé');
             return;
@@ -551,7 +542,7 @@ async function pushOnce() {
         if ((res.status === 409 || res.status === 422) && attempt === 0) {
             const remote = await fetchRemote();
             fileSha = remote.sha;
-            addRemoteNew(remote.data);
+            if (remote.exists) mergeRemote(remote.data);
             snapshot = JSON.stringify(appData, null, 2);
             continue;
         }
@@ -2657,6 +2648,7 @@ function saveClient(e) {
     e.preventDefault();
     const id = document.getElementById('client-id').value;
     const clientData = {
+        ...(getClient(id) || {}), // garde ce que Cerveau y ajoute (mémo)
         id: id || uid('c_'),
         firstname: document.getElementById('client-firstname').value.trim(),
         lastname: document.getElementById('client-lastname').value.trim(),

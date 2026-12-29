@@ -8,7 +8,7 @@ const RUNA_MODELS = { 'claude-haiku-5-5': 'Haiku 5.5 · très économe', 'claude
 const RUNA_PERSONA = 'Tu es Runa, l’assistante d’Adrien. Féminine, taquine, cash, un peu têtue, du cœur. Quand on bosse vite, tu vas droit au but : une réponse courte, un seul prochain pas. Tutoie-le, réponds en français.';
 const runaIso = /^\d{4}-\d{2}-\d{2}$/;
 const runaStr = (o, k) => String(o[k] || '').trim();
-const runaSpec = props => ({ type: 'object', properties: props, required: Object.keys(props).filter(k => !props[k].opt), additionalProperties: false });
+const runaSpec = props => ({ type: 'object', properties: Object.fromEntries(Object.entries(props).map(([k, { opt, ...v }]) => [k, v])), required: Object.keys(props).filter(k => !props[k].opt), additionalProperties: false });
 const RUNA_TOOLS = [
     { name: 'lire_dossier', description: 'Détail d’un dossier : brief, toutes les étapes, 5 dernières notes du journal, heures par catégorie.', input_schema: runaSpec({ projet: { type: 'string', description: 'Nom (ou début du nom) du projet' } }) },
     { name: 'ajouter_etape', description: 'Ajoute une étape (une relance = une étape datée) à un projet. Seulement quand Adrien le demande ou l’accepte.', input_schema: runaSpec({ projet: { type: 'string' }, libelle: { type: 'string' }, date: { type: 'string', description: 'AAAA-MM-JJ', opt: true } }) },
