@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://api.github.com; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://api.github.com https://api.anthropic.com; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
     <meta name="referrer" content="no-referrer">
     <meta name="robots" content="noindex, nofollow">
     <meta name="theme-color" content="#CEB694">
@@ -18,6 +18,7 @@
     <link rel="stylesheet" href="tailwind.css">
     <script src="vendor/lucide-0.460.0.min.js" defer></script>
     <script src="script.js" defer></script>
+    <script src="runa.js" defer></script>
 </head>
 <body class="app min-h-screen flex flex-col">
 
@@ -25,7 +26,7 @@
     <header class="masthead">
         <div class="masthead-in">
             <div class="min-w-0">
-                <h1 class="wordmark m-0">PHANT STUDIO <span class="version">v3.15.0</span></h1>
+                <h1 class="wordmark m-0">PHANT STUDIO <span class="version">v3.16.0</span></h1>
                 <div class="brand-sub">
                     <span id="sync-status-badge" class="sync sync-warning" role="status">Local uniquement</span>
                     <span class="tagline hidden lg:inline">Chaque création en fait rêver d’autres.</span>
@@ -40,6 +41,9 @@
                 <a href="accueil/" class="btn btn-ghost" aria-label="Accueil Phant (droplets)" title="Accueil Phant (droplets)">
                     <i data-lucide="house" aria-hidden="true"></i><span class="hidden md:inline">Accueil</span>
                 </a>
+                <button type="button" id="runa-open" class="btn btn-ghost" aria-label="Parler à Runa">
+                    <i data-lucide="message-circle" aria-hidden="true"></i><span class="hidden md:inline">Runa</span>
+                </button>
                 <button type="button" data-action="openConfigModal" class="btn btn-ghost" aria-label="Réglages et synchronisation">
                     <i data-lucide="settings" aria-hidden="true"></i><span class="hidden md:inline">Réglages</span>
                 </button>
@@ -675,6 +679,29 @@
                 <p class="hint m-0">GitHub garde une copie à chaque enregistrement. Restaurer une version remplace les données actuelles (la version actuelle reste elle aussi dans la liste).</p>
                 <div id="versions-list" class="panel rows" aria-live="polite"></div>
             </div>
+        </div>
+    </div>
+
+    <!-- FENÊTRE : RUNA -->
+    <div id="runa-modal" class="modal z-60 hidden" role="dialog" aria-modal="true" aria-labelledby="runa-title">
+        <div class="sheet sheet-md">
+            <div class="sheet-head">
+                <h3 id="runa-title" class="sheet-title">Parler à Runa</h3>
+                <button type="button" data-action="closeModal" data-id="runa-modal" class="btn btn-icon btn-ghost" aria-label="Fermer"><i data-lucide="x" aria-hidden="true"></i></button>
+            </div>
+            <form id="runa-form" class="sheet-body">
+                <div id="runa-msgs" class="grid gap-2" style="max-height:50vh;overflow:auto" aria-live="polite"></div>
+                <textarea id="runa-text" class="field" rows="3" placeholder="Où en est la chope ? Note 1 h sur la mini-appli…" aria-label="Message pour Runa"></textarea>
+                <div class="flex gap-2"><button type="submit" class="btn">Envoyer</button><button type="button" id="runa-new" class="btn btn-ghost">Nouvelle discussion</button></div>
+                <details id="runa-setup">
+                    <summary class="hint">Clé API et modèle (restent sur cet appareil)</summary>
+                    <label for="runa-key" class="label">Clé API</label>
+                    <input id="runa-key" type="password" autocomplete="off" placeholder="sk-ant-…" class="field">
+                    <label for="runa-model" class="label">Modèle</label>
+                    <select id="runa-model" class="field"><option value="claude-haiku-5-5">Haiku 5.5 · très économe</option><option value="claude-sonnet-5-5">Sonnet 5.5 · équilibré</option></select>
+                    <p class="hint m-0">Crée la clé sur console.anthropic.com et fixe-lui un plafond mensuel. Runa peut ajouter ou cocher une étape, noter des heures et une note de journal ; rien d’autre.</p>
+                </details>
+            </form>
         </div>
     </div>
 
