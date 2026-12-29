@@ -18,7 +18,7 @@ const PALETTE = [
 
 const GROUPES_DEFAUT = [
   { nom: "Studio", couleur: "rouge", liens: [
-    ["Suivis Phant", "https://adrienfeuilloy.github.io/phant-suivi/"],
+    ["Cerveau", "https://adrienfeuilloy.github.io/cerveau-app/"],
     ["Mon site", "https://adrienfeuilloy.github.io/site-phantstudio/"],
     ["Ancien site (Nordcraft)", "https://phantstudio.nordcraft.site/"],
     ["GitHub", "https://github.com/AdrienFeuilloy"]

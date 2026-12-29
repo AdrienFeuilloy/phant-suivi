@@ -1,5 +1,7 @@
 # phant-suivi
 
+> **À la retraite depuis le 29/12/2026.** Projets, clients, chrono, facturation et journal sont dans Cerveau (mêmes données, `data.json`). `index.html` renvoie vers Cerveau ; l'ancienne appli complète reste dans `ancien.html` (gabarits, stats, site). Les dossiers `accueil/` et `gmail/` servent toujours.
+
 Appli web installable (téléphone et ordinateur) pour suivre les projets de PhantStudio : clients, projets, chrono, planning, statistiques, et l'état du site PhantStudio.
 
 Site statique (HTML, CSS, JavaScript), sans outil de compilation, hébergé sur GitHub Pages : https://adrienfeuilloy.github.io/phant-suivi/
@@ -38,7 +40,8 @@ Identifiant + mot de passe propres à cette appli. Le jeton GitHub est chiffré 
 ## Fichiers
 | Fichier | Rôle |
 |---|---|
-| `index.html`, `style.css`, `tailwind.css` | Pages et styles (charte PhantStudio v2.0) |
+| `index.html`, `retraite.js`, `retraite.css` | Page « le suivi a déménagé » |
+| `ancien.html`, `style.css`, `tailwind.css` | Pages et styles (charte PhantStudio v2.0) |
 | `script.js` | Toute la logique de l'appli |
 | `sw.js`, `manifest.webmanifest` | Fonctionnement hors connexion et installation |
 | `accueil/` | Page « Nouvel onglet » PHANT. (extension Chrome) |

@@ -1,8 +1,8 @@
 /* Service worker Phant Studio : permet d'ouvrir l'appli sans réseau.
    - Fichiers de l'appli : réseau d'abord (toujours la dernière version), copie de secours sinon.
    - Tout le reste (GitHub) : jamais intercepté. Aucun fichier ne vient d'un autre site. */
-const CACHE = 'phant-studio-v29';
-const APP_FILES = ['./', 'index.html', 'fusion.js', 'script.js', 'runa.js', 'style.css', 'tailwind.css', 'vendor/lucide-0.460.0.min.js',
+const CACHE = 'phant-studio-v30';
+const APP_FILES = ['./', 'index.html', 'retraite.js', 'retraite.css', 'ancien.html', 'fusion.js', 'script.js', 'runa.js', 'style.css', 'tailwind.css', 'vendor/lucide-0.460.0.min.js',
     'manifest.webmanifest', 'fonts/commissioner.woff2', 'fonts/changa.woff2'];
 
 self.addEventListener('install', (event) => {

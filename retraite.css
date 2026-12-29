@@ -1,0 +1,7 @@
+@font-face { font-family: Commissioner; src: url(fonts/commissioner.woff2) format('woff2'); font-weight: 100 900; }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #E3CFB4; color: #150C1B; font: 17px/1.5 Commissioner, system-ui, sans-serif; }
+main { max-width: 34rem; padding: 24px; }
+h1 { font-size: 2rem; line-height: 1.15; margin: 0 0 12px; }
+a { color: inherit; }
+.go { display: inline-block; padding: 14px 22px; border-radius: 10px; background: #150C1B; color: #E3CFB4; font-weight: 600; text-decoration: none; }
+#reste { padding: 12px 14px; border: 2px solid #A12950; border-radius: 10px; }
